@@ -29,7 +29,7 @@
 #include "thread.h"
 #include "util.h"
 #include "bogotime.h"
-#include "zlib.h"
+#include <zlib.h>
 
 #define ENTRIES "tmi"
 
@@ -84,11 +84,13 @@ cherokee_handler_tmi_init (cherokee_handler_tmi_t *hdl)
 		/* If we end up here that means content is plain, lets set up an encoder */
 		ret = props->encoder_props->instance_func((void **)&hdl->encoder, props->encoder_props);
 		if (unlikely (ret != ret_ok)) {
+			conn->error_code = http_internal_error;
 			return ret_error;
 		}
 
 		ret = cherokee_encoder_init (hdl->encoder, conn);
 		if (unlikely (ret != ret_ok)) {
+			conn->error_code = http_internal_error;
 			return ret_error;
 		}
 	}
@@ -125,6 +127,7 @@ cherokee_handler_tmi_read_post (cherokee_handler_tmi_t *hdl)
 												   conn->socket.socket,
 												   FDPOLL_MODE_READ, false);
 		if (ret != ret_ok) {
+			conn->error_code = http_bad_request;
 			return ret_error;
 		} else {
 			return ret_eagain;
@@ -407,6 +410,7 @@ cherokee_handler_tmi_configure (cherokee_config_node_t  *conf,
 				return ret;
 			}
 
+			PROP_GZIP(props->encoder_props)->disable_old_IE = false;
 			props->encoder_props->instance_func = PLUGIN_INFO(info)->instance;
 		}
 

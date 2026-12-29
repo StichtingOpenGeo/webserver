@@ -59,6 +59,7 @@ cherokee_handler_zeromq_init (cherokee_handler_zeromq_t *hdl)
 	/* If we end up here that means content is plain, lets set up an encoder */
 	ret = props->encoder_props->instance_func((void **)&hdl->encoder, props->encoder_props);
 	if (unlikely (ret != ret_ok)) {
+		conn->error_code = http_internal_error;
 		return ret_error;
 	}
 
@@ -99,6 +100,7 @@ cherokee_handler_zeromq_read_post (cherokee_handler_zeromq_t *hdl)
 												   conn->socket.socket,
 												   FDPOLL_MODE_READ, false);
 		if (ret != ret_ok) {
+			conn->error_code = http_bad_request;
 			return ret_error;
 		} else {
 			return ret_eagain;
@@ -275,6 +277,7 @@ cherokee_handler_zeromq_configure (cherokee_config_node_t *conf,
 				return ret;
 			}
 
+			PROP_GZIP(props->encoder_props)->disable_old_IE = false;
 			props->encoder_props->instance_func = PLUGIN_INFO(info)->instance;
 		}
 

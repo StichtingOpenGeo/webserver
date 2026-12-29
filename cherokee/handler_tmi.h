@@ -32,14 +32,21 @@
 #include "plugin_loader.h"
 #include "connection.h"
 #include "server-protected.h"
+#include <zlib.h>
 
 #include "zmq-shim.h"
-#include <zlib.h>
 
 #ifdef USE_LIBXML2
 # include <libxml/parser.h>
 # include <libxml/tree.h>
 #endif
+
+typedef struct {
+        cherokee_encoder_props_t base;
+        int                      compression_level;
+        cherokee_boolean_t       disable_old_IE;
+} cherokee_encoder_gzip_props_t;
+#define PROP_GZIP(x)     ((cherokee_encoder_gzip_props_t *)(x))
 
 typedef struct {
 	cherokee_module_props_t	 base;

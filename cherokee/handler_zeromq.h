@@ -36,6 +36,13 @@
 #include "zmq-shim.h"
 
 typedef struct {
+        cherokee_encoder_props_t base;
+        int                      compression_level;
+        cherokee_boolean_t       disable_old_IE;
+} cherokee_encoder_gzip_props_t;
+#define PROP_GZIP(x)     ((cherokee_encoder_gzip_props_t *)(x))
+
+typedef struct {
 	cherokee_module_props_t   base;
 	cherokee_buffer_t         endpoint;
 	cuint_t                   io_threads;
