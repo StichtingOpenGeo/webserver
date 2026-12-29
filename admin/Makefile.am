@@ -6,32 +6,12 @@ if INSTALL_ADMIN
 SUBDIRS += static
 endif
 
-SUFFIXES = .py.pre .py
+gen_data = configured.py
 
-.py.pre.py:
-	sed -e "s|%sysconfdir%|${sysconfdir}|g; s|%sbindir%|${sbindir}|g; s|%docdir%|${docdir}|g; s|%prefix%|${prefix}|g; s|%localstatedir%|${localstatedir}|g; s|%libdir%|${libdir}|g; s|%wwwroot%|${WWW_ROOT}|g; s|%version%|${PACKAGE_VERSION}|g; s|%phpcgi%|${PHPCGI}|g; s|%datadir%|${datadir}|g; s|%localedir%|${localedir}|g" $< > $@
-
-PY_PRE = \
-configured.py.pre
-
-
-if INSTALL_ADMIN
-gen_data = $(PY_PRE:.py.pre=.py)
-endif
-
-generateddir = "$(datadir)/cherokee/admin"
-generated_DATA = $(gen_data)
-
-
-if INSTALL_ADMIN
+generateddir = $(datadir)/cherokee/admin
 admin_scripts = server.py upgrade_config.py
-endif
 
-adminpydir = "$(datadir)/cherokee/admin"
-adminpy_SCRIPTS = $(admin_scripts)
-
-
-if INSTALL_ADMIN
+adminpydir = $(datadir)/cherokee/admin
 admin_data = \
 About.py \
 Auth.py \
@@ -69,7 +49,6 @@ SystemStatsWidgets.py \
 Wizard.py \
 XMLServerDigest.py \
 config_version.py \
-configured.py \
 consts.py \
 util.py \
 popen.py \
@@ -81,26 +60,36 @@ exception.html \
 help.html \
 theme.html
 
-endif
-
-adminpy_DATA = $(admin_data) $(html_data)
-
-if INSTALL_ADMIN
 template_data =
-endif
 
-adminhelpdir = "$(datadir)/cherokee/admin"
+adminhelpdir = $(datadir)/cherokee/admin
+if INSTALL_ADMIN
+generated_DATA = $(gen_data)
+adminpy_SCRIPTS = $(admin_scripts)
+adminpy_DATA = $(admin_data) $(html_data)
 adminhelp_DATA = $(template_data)
+endif
 
 EXTRA_DIST = \
-$(PY_PRE) \
+configured.py.in \
 $(html_data) \
 $(admin_data) \
 $(admin_scripts) \
 $(template_data)
 
-CLEANFILES = \
-$(generated_DATA)
+DISTCLEANFILES = \
+$(gen_data)
 
 test:
-	python -m compileall .
+if INSTALL_ADMIN
+	$(ADMIN_PYTHON) -B -c "import os,sys; [compile(open(os.path.join(r,f),'rb').read(),os.path.join(r,f),'exec') for r,d,fs in os.walk(sys.argv[1]) for f in fs if f.endswith('.py')]" $(srcdir)
+else
+	@echo "Skipping admin tests: Cherokee-admin is disabled"
+endif
+
+check-local: test
+
+.PHONY: test check-local
+
+clean-local:
+	find . -type f -name "*.pyc" -exec rm -f {} \;

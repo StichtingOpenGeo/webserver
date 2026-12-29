@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -112,6 +112,10 @@ get_nearest_name (cherokee_connection_t *conn,
 	char              *rest;
 	cherokee_thread_t *thread = CONN_THREAD(conn);
 	cherokee_buffer_t *req    = THREAD_TMP_BUF1(thread);
+
+	if (cherokee_buffer_is_empty (&conn->request)) {
+		return ret_error;
+	}
 
 	/* Build the local request path
 	 */

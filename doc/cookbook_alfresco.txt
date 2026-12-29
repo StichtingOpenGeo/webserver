@@ -1,12 +1,12 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee 0.99.25
-* Alfresco Labs 3c
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Alfresco
 
-Cookbook: Setting up Alfresco
------------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for Alfresco Labs 3c with Cherokee 0.99 in
+2009. Kept for reference; it has not been verified against later
+releases of either one.
 
 For this recipe we will be using
 link:http://wiki.alfresco.com/wiki/Download_Alfresco_Community_Network[Alfresco
@@ -27,8 +27,7 @@ We will be installing the package and then setting up Cherokee as a
 reverse proxy to access this Enterprise Content Management solution.
 
 [[alfresco]]
-Phase one: Alfresco
-~~~~~~~~~~~~~~~~~~~
+== Phase one: Alfresco
 
 Once you've downloaded the full installer, the process is as simple as
 running it and follow the easy step by step assistant.
@@ -108,11 +107,10 @@ image::media/images/cookbook_alfresco_alfresco.png[Alfresco]
 
 
 [[Cherokee]]
-Phase two: Cherokee
-~~~~~~~~~~~~~~~~~~~
+== Phase two: Cherokee
 
 Now to set up Cherokee. To do this, use the provided `Wizard`. Launch
-Cherokee-Admin on your proxy machine and then you will find this
+cherokee-admin on your proxy machine and then you will find this
 assistant under the `Platforms` category of the Wizards. Simply go to
 the virtual server list page and click on the `Add` button at the top
 of the panel to show the list of available wizards. Click on the one
@@ -130,7 +128,7 @@ you could be using the proxy machine also to serve other contents. We
 are only going to set Cherokee's HTTP reverse proxy handler to hit the
 server running Alfresco at port 8080.
 
-Launch Cherokee-Admin on your proxy machine, create a rule that
+Launch cherokee-admin on your proxy machine, create a rule that
 matches the desired path on your web server hierarchy -`/share` for
 instance- in your virtual server of choice, and define the `HTTP
 reverse proxy` handler from within the `Handler` tab.

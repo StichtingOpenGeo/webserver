@@ -1,10 +1,7 @@
-== link:index.html[Index] -> link:config.html[Configuration]
-////
-Last checked: 2011/03/17 Cherokee 1.2.2b
-////
+= Virtual Server
 
-Virtual Server
---------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:config.html[Configuration]
 
 'Virtual Server' is an abstraction mechanism that allows you to define
 a custom number of parameters and rules that have to be applied to one
@@ -68,7 +65,7 @@ for `http://www.example.com/index.html` refers to
 +
 In the simplest case, the server might return the contents of the file
 to the client. But Cherokee provides a richer mechanism of behaviors,
-based on the the URL. Behaviors are described
+based on the URL. Behaviors are described
 link:#behavior[below]. For now, just know that the combination of a
 URL and the Document Root specifies the match (for instance, a file on
 the server), but does not specify how that file will be served. Note
@@ -102,7 +99,7 @@ that will allow you to set up a new virtual server tailored to some
 application's specific needs. The wizard will ask for some basic
 values, such as the name of the new virtual server or anything that
 might be needed to make its job, like deploying a Django application,
-installing Wordpress or whatever task you might have chosen. The
+installing WordPress or whatever task you might have chosen. The
 wizards can also be run on a per-server basis, in which case instead
 of creating a new dedicated virtual server, the required changes will
 be added to the existing one. To use the wizards in this manner you
@@ -128,8 +125,7 @@ refined with further work.
 A detailed explanation of every tab follows.
 
 [[basics]]
-Basics
-~~~~~~
+== Basics
 - *Virtual Server nickname*
 
 The name that will be used to identify the virtual server.
@@ -171,6 +167,19 @@ persisting connections has dramatic effects both in speed, but very
 high traffic loads can suffer because less connections are available
 for any given moment.
 
+- *Max Upload Size*
+
+Maximum size in bytes of a request body. A request whose declared
+`Content-Length` exceeds the limit, or whose decoded chunked payload
+does, is answered with a 413 Request Entity Too Large error. Leaving
+the field empty disables the limit, which is the default.
+
+In `cherokee.conf` this is the key `vserver!N!post_max_len`:
+
+----
+vserver!1!post_max_len = 1048576
+----
+
 - *Advanced Virtual Hosting*
 
 Settings to link:config_virtual_servers_evhost.html[host many
@@ -178,8 +187,7 @@ domains].
 
 
 [[domain_names]]
-Host Match
-~~~~~~~~~~
+== Host Match
 
 This section allows to define the list of domains that the virtual
 server implements.
@@ -234,7 +242,7 @@ is used to handle the request.
 It is easy to overlook the way in which virtual servers are evaluated,
 which leads to the common problem of not knowing exactly why some
 virtual servers work and some don't. The list of Frequently Asked
-Questions includes link:other_faq.html#faq19["Why are my nicknames not
+Questions includes link:other_faq.html#faq15["Why are my nicknames not
 matched, while *.example.com does work?"]. A careful reinterpretation
 of what has just been explained in this section should clarify any
 doubts.
@@ -252,8 +260,7 @@ link:cookbook_traffic_restriction.html[restricting traffic by IP].
 
 
 [[behavior]]
-Behavior
-~~~~~~~~
+== Behavior
 
 This sections allows to define a set of rules to define how the server
 should handle the different requests. A summary of the existing rules
@@ -274,8 +281,10 @@ is presented, containing several fields of information:
   . *Root*: Indicates if the rule defines an alternative document root
     path.
 
-  . *Secure*: Which indicates that the rule only applies for HTTPS
-    connections.
+  . *Secure*: Plain HTTP requests to the rule are redirected to HTTPS
+    with `308 Permanent Redirect`. See
+    link:config_virtual_servers_rule.html#restrictions[Access
+    Restrictions] on the Rule Entry page.
 
   . *Encoders*: Indicates if any encoding is applied to the rule.
 
@@ -356,7 +365,7 @@ information, and would then evaluate once more the list of rules. This
 time the request would end in `.php` and thus it would match the
 `Extension` rule meant to handle PHP files.
 
-//////////////////////////////////////////////////////////////////////
+////
 # This section currently commented. The admin no longer supports this.
 # It will be implemented much more elegantly in the future.
 
@@ -395,12 +404,11 @@ vserver!10!user_dir!rule!100!match!final = 1
 vserver!10!user_dir!rule!100!no_log = 0
 vserver!10!user_dir!rule!100!only_secure = 0
 ----
-//////////////////////////////////////////////////////////////////////
+////
 
 
 [[error_handler]]
-Error Handler
-~~~~~~~~~~~~~
+== Error Handler
 
 Several mechanisms exist to handle errors.
 
@@ -429,8 +437,7 @@ Cherokee's disposal, in which case a standard http error is sent.
 
 
 [[logging]]
-Logging
-~~~~~~~
+== Logging
 
 The link:modules_loggers.html[loggers] are a type of Cherokee modules
 to write the server log information using different destinations
@@ -464,12 +471,23 @@ Logging using a user-specified format.
 --
 
 Besides, this sections allows you to specify several other options,
-such as the backend used to store errors.
+such as the backend used to store errors. The `Write errors to` field
+chooses where the server writes errors generated by Cherokee itself,
+independently of the access log. In `cherokee.conf` it is the
+`vserver!N!error_writer` sub-tree:
+
+----
+vserver!1!error_writer!type     = file
+vserver!1!error_writer!filename = /var/log/cherokee/error.log
+----
+
+The writer types are the same ones the access loggers use: `file`
+needs a `filename`, `exec` needs a `command`, and `syslog` and
+`stderr` need no extra setting.
 
 
 [[security]]
-Security
-~~~~~~~~
+== Security
 
 The virtual server must be configured with the path to the certificate
 before using secure connections (https). There is a document which
@@ -486,14 +504,30 @@ image::media/images/admin_vserver_security.png[Certificates]
 
 If you want HTTPS to work, you must remember this:
 
-. Providing the PEM-encoded files is mandatory for both `Certificate`
-  and `Certificate key` fields. Providing the `CA List` and the
-  `Client Certs` is optional. The trusted CA certificates file should
-  be a single file with all the certificates concatenated. The `Client
-  Certs`, also PEM-encoded, is used to check the client
-  certificates. You can read more about
+. Providing the PEM-encoded `Certificate` and `Certificate key` files
+  is mandatory. If the private key is encrypted, configure
+  `ssl_certificate_key_password_file` with the path to a single-line
+  password file; the file must be regular and accessible only by its
+  owner (mode 0600 or stricter) and is read before chroot and setuid.
+  An encrypted key without a password file fails startup; Cherokee
+  never prompts on a terminal. The `CA List` is a single file with the
+  trusted CA certificates concatenated, used to verify client
+  certificates. It is required when client certificates are validated
+  (`accept` or `require`) and optional for `tolerate` (which requests a
+  certificate but accepts any result). The `Client Certs. Request`
+  field selects `skip`, `tolerate`, `accept` or `require`; startup fails
+  if `accept` or `require` is configured without a `CA List`. You can
+  read more about
   link:cookbook_ssl.html#ssl-support[enabling SSL support] on the
   SSL/TLS section of the documentation.
+
+. At startup Cherokee warns when the private key or a certificate chain
+  has problems that would otherwise only show up as client handshake
+  failures: group or world readable key files, expired or not yet valid
+  certificates (leaf or intermediate), a leaf certificate expiring within
+  30 days, and a certificate file that contains only the leaf of a
+  CA-issued certificate with no intermediates. These are log warnings;
+  the server still starts.
 
 . If you have several virtual servers, the `Security` section must be
   configured for the `default` virtual server besides any other
@@ -508,3 +542,64 @@ If you want HTTPS to work, you must remember this:
   `default` virtual server. Of course, to do so it needs correct
   `Security` settings to provide an HTTPS stream, as has just been
   mentioned.
+
+.Advanced options
+
+The `Advanced Options` half of the Security tab holds the libssl
+settings of the virtual server. None of them is required for a normal
+HTTPS setup. Protocol versions and TLS 1.3 cipher suites are
+server-wide; see link:config_general.html#tls_policy[TLS policy].
+
+[cols="32%,68%",options="header"]
+|====================================================================
+|Setting                |Key and meaning
+|Key password file      |`ssl_certificate_key_password_file`: path to a single-line file holding the passphrase of an encrypted `ssl_certificate_key_file`. The file must be a regular file without group or other permissions (mode 0600 or stricter) and is read at startup before chroot and setuid; the passphrase is wiped after loading the key and never logged. Without this setting, an encrypted key fails startup instead of prompting.
+|Ciphers                |`ssl_ciphers`: OpenSSL cipher list for TLS 1.2 and older. The default list contains ECDHE/AEAD suites with forward secrecy and no 3DES, RC4, CBC-SHA1 or static RSA suites. An empty value also uses this secure default. TLS 1.3 suites are configured server-wide with `server!tls!ciphersuites`.
+|Server Preference      |`ssl_cipher_server_preference`: when on, the server's cipher order wins over the client's. Default on.
+|Client Certs. Request  |`ssl_client_certs`: `skip` (default), `tolerate`, `accept` or `require` client certificates. `tolerate` requests a certificate but accepts any result; `accept` validates a certificate if one is presented; `require` demands a valid certificate. `accept` and `require` require `ssl_ca_list_file`.
+|Compression            |`ssl_compression`: enable TLS compression. Off by default; modern OpenSSL builds usually do not support TLS compression at all.
+|DH length              |`ssl_dh_length`: `0` or empty selects automatic Diffie-Hellman parameters (OpenSSL 1.1 and newer use automatic RFC 7919 group selection). `2048` and `4096` select explicit parameters: on OpenSSL 3.0 and newer the configured `server!tls!dh_param2048`/`dh_param4096` PEM file or, without one, the `ffdhe2048`/`ffdhe4096` group; on older OpenSSL and LibreSSL the embedded parameters or the configured PEM file. Values `512` and `1024` are unsupported: they are ignored with a warning and automatic selection is used instead. A TLS library built without DH (`OPENSSL_NO_DH`) rejects configured `dh_param*` files and explicit `2048`/`4096` lengths at startup; `512`/`1024` are still ignored with a warning.
+|Verify Depth           |`ssl_verify_depth`: non-negative number of links of a client certificate chain to verify. Default 1.
+|OCSP Stapling          |`ssl_ocsp_stapling`: when on, the server fetches an OCSP response for its certificate in the background and staples it to TLS handshakes. Off by default. The responder URI is taken from the certificate AIA extension unless `ssl_ocsp_responder` is set. Handshakes continue without a staple if no valid response is cached.
+|OCSP Responder         |`ssl_ocsp_responder`: optional `http://` URL of the OCSP responder, overriding the certificate AIA URI. HTTPS responder URLs are not supported; they disable stapling with an error in the log.
+|OCSP Timeout           |`ssl_ocsp_stapling_timeout`: seconds allowed for one OCSP request. Default 10, range 1 to 3600.
+|====================================================================
+
+Each key lives directly under the virtual server, prefixed with
+`vserver!N!`, for instance:
+
+----
+vserver!1!ssl_ciphers = ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384
+vserver!1!ssl_client_certs = require
+vserver!1!ssl_ca_list_file = /etc/cherokee/ca.pem
+vserver!1!ssl_verify_depth = 2
+vserver!1!ssl_ocsp_stapling = 1
+----
+
+[[vserver_hsts]]
+.Always use HTTPS: HTTP Strict Transport Security
+
+The `HTTP Strict Transport Security (HSTS)` block at the bottom of the
+Security tab makes the virtual server enforce HTTPS. A plain HTTP
+request is answered with `308 Permanent Redirect` to the same URL on
+the HTTPS listener (the TLS listener of the same interface, or the
+first one if there is none for that interface). Unlike `301`, the `308`
+status preserves the method and the request body, so redirected `POST`
+requests are not turned into `GET`. Once HSTS is enabled, secure
+responses also carry a `Strict-Transport-Security` header.
+
+[cols="32%,68%",options="header"]
+|====================================================================
+|Setting                |Key and meaning
+|Enable HSTS            |`hsts`: redirect plain HTTP requests to HTTPS and send the HSTS header. Off by default.
+|HSTS Max-Age           |`hsts!max_age`: seconds the browser should remember to use HTTPS. A non-negative integer; invalid values abort startup. Default 31536000 (one year).
+|Include Subdomains     |`hsts!subdomains`: add the `includeSubDomains` directive so the policy also covers every subdomain of this virtual server. Default on.
+|Preload                |`hsts!preload`: add the `preload` directive. Browser HSTS preload lists also expect `includeSubDomains` and a long `max_age`. Off by default.
+|====================================================================
+
+----
+vserver!1!hsts = 1
+vserver!1!hsts!max_age = 31536000
+vserver!1!hsts!subdomains = 1
+vserver!1!hsts!preload = 0
+----

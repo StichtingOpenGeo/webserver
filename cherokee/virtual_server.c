@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -34,8 +34,10 @@
 #include "gen_evhost.h"
 #include "header_op.h"
 #include "flcache.h"
+#include "ocsp.h"
 
 #include <errno.h>
+#include <limits.h>
 
 #define ENTRIES "vserver"
 #define MAX_HOST_LEN 255
@@ -67,11 +69,14 @@ cherokee_virtual_server_new (cherokee_virtual_server_t **vserver, void *server)
 
 	n->hsts.enabled    = false;
 	n->hsts.subdomains = true;
+	n->hsts.preload    = false;
 	n->hsts.max_age    = 365 * 24 * 60 * 60;
 
 	n->cipher_server_preference = true;
 	n->ssl_compression = false; /* This might prevent a SSL CRIME attack */
 	n->ssl_dh_length   = 0;
+	n->ssl_ocsp_stapling = false;
+	n->ssl_ocsp_timeout  = CHEROKEE_OCSP_TIMEOUT_DEFAULT;
 
 	/* Virtual entries
 	 */
@@ -85,10 +90,13 @@ cherokee_virtual_server_new (cherokee_virtual_server_t **vserver, void *server)
 
 	/* TLS related
 	 */
-	n->verify_depth = 1;
+	n->verify_depth      = 1;
+	n->req_client_certs  = req_client_cert_skip;
 	cherokee_buffer_init (&n->server_cert);
 	cherokee_buffer_init (&n->server_key);
+	cherokee_buffer_init (&n->server_key_password_file);
 	cherokee_buffer_init (&n->certs_ca);
+	cherokee_buffer_init (&n->ssl_ocsp_responder);
 
 	cherokee_buffer_init    (&n->ciphers);
 	cherokee_buffer_add_str (&n->ciphers, CHEROKEE_CIPHERS_DEFAULT);
@@ -117,7 +125,9 @@ cherokee_virtual_server_free (cherokee_virtual_server_t *vserver)
 {
 	cherokee_buffer_mrproper (&vserver->server_cert);
 	cherokee_buffer_mrproper (&vserver->server_key);
+	cherokee_buffer_mrproper (&vserver->server_key_password_file);
 	cherokee_buffer_mrproper (&vserver->certs_ca);
+	cherokee_buffer_mrproper (&vserver->ssl_ocsp_responder);
 	cherokee_buffer_mrproper (&vserver->ciphers);
 
 	if (vserver->flcache != NULL) {
@@ -200,7 +210,11 @@ cherokee_virtual_server_init_tls (cherokee_virtual_server_t *vsrv)
 	 */
 	if (cherokee_buffer_is_empty (&vsrv->server_cert) &&
 	    cherokee_buffer_is_empty (&vsrv->server_key))
+	{
+		if (vsrv->ssl_ocsp_stapling)
+			LOG_WARNING (CHEROKEE_ERROR_SSL_OCSP_NO_TLS, vsrv->name.buf);
 		return ret_not_found;
+	}
 
 	/* Check if key or certificate are empty
 	 */
@@ -953,16 +967,59 @@ add_error_writer (cherokee_config_node_t    *config,
 
 
 static ret_t
+hsts_read_max_age (cherokee_config_node_t *config,
+                   cuint_t                *max_age)
+{
+	cherokee_config_node_t *node;
+	unsigned long           value;
+	char                   *end = NULL;
+
+	if (cherokee_config_node_get (config, "max_age", &node) != ret_ok) {
+		return ret_ok;
+	}
+
+	if (cherokee_buffer_is_empty (&node->val)) {
+		return ret_ok;
+	}
+
+	/* cherokee_atou() accepts trailing characters and wraps negative
+	 * values, so the digits are parsed strictly here.
+	 */
+	if ((node->val.buf[0] < '0') || (node->val.buf[0] > '9')) {
+		return ret_error;
+	}
+
+	errno = 0;
+	value = strtoul (node->val.buf, &end, 10);
+	if ((errno != 0) || (end == node->val.buf) || (*end != '\0') ||
+	    (value > UINT_MAX))
+	{
+		return ret_error;
+	}
+
+	*max_age = (cuint_t) value;
+	return ret_ok;
+}
+
+
+static ret_t
 add_hsts (cherokee_config_node_t    *config,
           cherokee_virtual_server_t *vserver)
 {
 	ret_t ret;
 
 	ret = cherokee_atob (config->val.buf, &vserver->hsts.enabled);
-	if (ret != ret_ok) return ret_error;
+	if (ret != ret_ok) {
+		return ret_error;
+	}
 
-	cherokee_config_node_read_uint (config, "max_age",    &vserver->hsts.max_age);
+	ret = hsts_read_max_age (config, &vserver->hsts.max_age);
+	if (ret != ret_ok) {
+		return ret_error;
+	}
+
 	cherokee_config_node_read_bool (config, "subdomains", &vserver->hsts.subdomains);
+	cherokee_config_node_read_bool (config, "preload",    &vserver->hsts.preload);
 
 	return ret_ok;
 }
@@ -1131,14 +1188,21 @@ configure_virtual_server_property (cherokee_config_node_t *conf, void *data)
 		if (ret != ret_ok) return ret_error;
 
 	} else if (equal_buf_str (&conf->key, "ssl_verify_depth")) {
-		ret = cherokee_atob (conf->val.buf, &vserver->verify_depth);
-		if (ret != ret_ok) return ret_error;
+		int depth;
+
+		ret = cherokee_atoi (conf->val.buf, &depth);
+		if ((ret != ret_ok) || (depth < 0)) return ret_error;
+		vserver->verify_depth = (cuint_t) depth;
 
 	} else if (equal_buf_str (&conf->key, "ssl_certificate_file")) {
 		cherokee_buffer_add_buffer (&vserver->server_cert, &conf->val);
 
 	} else if (equal_buf_str (&conf->key, "ssl_certificate_key_file")) {
 		cherokee_buffer_add_buffer (&vserver->server_key, &conf->val);
+
+	} else if (equal_buf_str (&conf->key, "ssl_certificate_key_password_file")) {
+		cherokee_buffer_clean      (&vserver->server_key_password_file);
+		cherokee_buffer_add_buffer (&vserver->server_key_password_file, &conf->val);
 
 	} else if (equal_buf_str (&conf->key, "ssl_ca_list_file")) {
 		cherokee_buffer_add_buffer (&vserver->certs_ca, &conf->val);
@@ -1174,6 +1238,22 @@ configure_virtual_server_property (cherokee_config_node_t *conf, void *data)
 		ret = cherokee_atou (conf->val.buf, &vserver->ssl_dh_length);
 		if (ret != ret_ok)
 			return ret;
+
+	} else if (equal_buf_str (&conf->key, "ssl_ocsp_stapling")) {
+		ret = cherokee_atob (conf->val.buf, &vserver->ssl_ocsp_stapling);
+		if (ret != ret_ok)
+			return ret;
+
+	} else if (equal_buf_str (&conf->key, "ssl_ocsp_responder")) {
+		cherokee_buffer_clean      (&vserver->ssl_ocsp_responder);
+		cherokee_buffer_add_buffer (&vserver->ssl_ocsp_responder, &conf->val);
+
+	} else if (equal_buf_str (&conf->key, "ssl_ocsp_stapling_timeout")) {
+		ret = cherokee_atou (conf->val.buf, &vserver->ssl_ocsp_timeout);
+		if ((ret != ret_ok) || (vserver->ssl_ocsp_timeout < 1) ||
+		    (vserver->ssl_ocsp_timeout > 3600)) {
+			return ret_error;
+		}
 
 	} else if (equal_buf_str (&conf->key, "flcache") ||
 		   equal_buf_str (&conf->key, "collector")) {

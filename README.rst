@@ -14,38 +14,48 @@ Compiling from source
 Building from the repository
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To build from the repository, you will require ``autoconf``, ``automake``, and
-``libtool`` tools to be available, typically available on your distribution
-either by default or by running the following on Debian-based systems::
+To build from the repository you need ``autoconf`` (2.71 or newer),
+``automake`` (1.11.2 or newer), ``libtool`` (2.4.2 or newer), a C11
+compiler and ``python3`` (3.8 or newer). ``configure`` selects and
+verifies an ISO C11 mode, so the compiler must accept ``-std=c11``.
+Optional dependencies are detected automatically: ``libssl`` for TLS,
+``gettext``/``msgfmt`` for the legacy admin translations, PAM, OpenLDAP,
+MySQL/MariaDB, GeoIP, FFmpeg/libav and a system PCRE. Missing optional
+dependencies disable their feature with a warning; an explicitly
+requested dependency that cannot be satisfied fails configure.
 
-    sudo apt-get install autoconf automake libtool
+On Debian-based systems::
 
-You also may need to install the ``libtool-bin`` package, depending on the
-distribution and architecture.
+    sudo apt-get install autoconf automake libtool libtool-bin python3 libssl-dev gettext pkg-config
 
 For Yum-based systems, such as RedHat, CentOS or Fedora::
 
-    sudo yum install autoconf automake libtool
+    sudo yum install autoconf automake libtool python3 openssl-devel gettext pkgconfig
 
 or, for Pacman-based systems such as ArchLinux::
 
-    sudo pacman -Sy autoconf automake libtool
+    sudo pacman -Sy autoconf automake libtool openssl gettext pkgconf
 
-To check out the code from GitHub, do the following::
+On macOS with Homebrew's keg-only OpenSSL, pass its prefix and runtime
+library path explicitly::
 
-    git clone http://github.com/cherokee/webserver.git
+    ./configure --with-libssl=/opt/homebrew/opt/openssl@3 \
+        LDFLAGS="-Wl,-rpath,/opt/homebrew/opt/openssl@3/lib"
 
-Once cloned, ``cd`` into the resulting source directory and run 
+To check out the code from GitHub, run::
+
+    git clone https://github.com/cherokee/webserver.git
+
+Once cloned, ``cd`` into the resulting source directory and run
 ``./autogen.sh`` to set up the environment and generate ``./configure``::
 
     cd webserver
-    ./autogen.sh [options]
+    ./autogen.sh --with-python=/usr/bin/python3 [options]
     make
     make install
 
-``./autogen.sh`` will accept any optional parameters otherwise typically passed
-to ``./configure``; in doing so you can avoid needing to run ``./configure``
-separately.
+``./autogen.sh`` accepts the same options as ``./configure`` and runs it
+for you, so you do not need to call both.
 
 Several examples of using ``./autogen.sh`` follow shortly in the
 `Frequently Asked Questions (FAQ)`_ section.
@@ -53,30 +63,39 @@ Several examples of using ``./autogen.sh`` follow shortly in the
 Building from a tar.gz file
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-After downloading (likely from http://www.cherokee-project.com/downloads.html)
-and extracting, you should run ``./configure``, with options as appropriate.
-The standard options are documented in the ``INSTALL`` file.  Typically,
-the most interesting options are:
+After downloading and extracting a release tarball, run ``./configure`` with
+the options that suit your system; ``./configure --help`` lists them all.
+Typically the most interesting options are:
 
 * the usual ``--prefix=/usr``
 * ``--localstatedir=/var``
 * ``--sysconfdir=/etc``
 
-After running ``./configure``, issues the ``make`` command, and then ``make
-install`` (excuting this last command as root if the destination permissions
-require that).
+After running ``./configure``, run ``make``, and then ``make install``
+(executing this last command as root if the destination permissions
+require that). Out-of-tree builds are supported; create a build
+directory and run ``../configure`` from it. ``make check`` runs the
+deterministic build, documentation, translation, admin and tool
+checks; ``make test`` runs the full QA suite (including TLS when
+available).
 
 Tying this all together will result in commands like the following::
 
-    wget http://www.cherokee-project.com/download/trunk/cherokee-latest-snapshot.tar.gz
-    tar xf cherokee-latest-snapshot.tar.gz
-    cd cherokee-latest-snapshot
+    wget https://github.com/cherokee/webserver/releases/download/v1.3.0/cherokee-1.3.0.tar.gz
+    tar xf cherokee-1.3.0.tar.gz
+    cd cherokee-1.3.0
     ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var
     make
+    make check
     sudo make install
 
 The exact options passed to ``./configure`` can vary based upon your
-configuration.
+configuration. Installed headers include the public API and module
+headers plus a minimal ``cherokee/cherokee-config.h``; the internal
+``config.h`` is not installed. Shared and static library linkage
+metadata is available through ``pkg-config --libs cherokee``,
+``pkg-config --libs --static cherokee`` and ``cherokee-config --libs
+--static``.
 
 
 License
@@ -86,48 +105,29 @@ Cherokee is released under GPL v2. Read the ``COPYING`` file for more
 information.
 
 
-Mailing lists
--------------
+Community
+---------
 
-There are several mailing lists available for Cherokee and they are listed
-at: 
+Questions, bug reports and feature requests belong on the GitHub issue
+tracker:
 
-    http://lists.cherokee-project.com/
+    https://github.com/cherokee/webserver/issues
 
-The main mailing list, where questions should be sent and general
-discussion takes place, is:
+The project website hosts the documentation and the downloads:
 
-    http://lists.cherokee-project.com/listinfo/cherokee
+    http://www.cherokee-project.com/
 
-There are also a few technical mailing lists. Developers and package
-maintainers should subscribe to these mailing lists as well as the main mailing
-list:
-
-    http://lists.cherokee-project.com/listinfo/cherokee-dev
-
-    http://lists.cherokee-project.com/listinfo/cherokee-commits
-
-The mailing lists' archives are available at:
-
-    http://lists.cherokee-project.com/pipermail/cherokee/
-
-Don't hesitate to subscribe and contribute to any of the mailing lists!
-
-
-IRC channel
------------
-
-Communicate with the Cherokee community via `IRC
-<irc://irc.freenode.net/#cherokee>`_:
-
-    irc.freenode.net, channel #cherokee
+Do not report security problems in the issue tracker. The
+``SECURITY.md`` file explains how to reach the maintainers privately.
 
 
 Frequently Asked Questions (FAQ)
 --------------------------------
 
-Here is a list of the most frequently asked questions regarding
-compilation and similar topics:
+Here are the questions about compilation and development builds
+that come up most often. Everything else, from TLS certificates to
+remote administration and configuration help, is answered in the
+manual's FAQ: ``doc/other_faq.txt``.
 
 How to compile it
 ^^^^^^^^^^^^^^^^^
@@ -140,55 +140,55 @@ How to compile it
 How to create dynamic modules
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Modules are created dynamically by default.
+Modules are created dynamically by default. The installed ``.deps``
+files apply to dynamic loading; static builds resolve module
+dependencies at link time and during loader generation. The default
+libtool build produces both shared and static library/plugin artifacts;
+pass ``--disable-static`` to install only shared libraries and plugins.
 
 How to configure the module xyz to be linked statically
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+``--enable-static-module=MODULE`` may be repeated for several modules:
+
 ::
 
-    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-static-module=xyz
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+        --enable-static-module=file --enable-static-module=cgi
 
-How to build everyhing statically
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Unknown module names and modules unavailable with the current
+dependency configuration are rejected by configure.
+
+How to build everything statically
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ::
 
     ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-static-module=all
-
-How to build a MacOS X binary package
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-::
-
-    ./autogen.sh --prefix=/usr/local --with-wwwroot=/Library/WebServer/Documents --with-wwwuser=www --with-wwwgroup=www --with-mysql=no --with-ffmpeg=no --with-ldap=no --enable-beta
-    make -j8
-    packages/osx/build.py
 
 Development
 ^^^^^^^^^^^
 
 ::
 
-    ./autogen.sh --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-static-module=all --enable-static --enable-shared=no --with-mysql=no --with-ffmpeg=no --with-ldap=no --enable-beta --enable-trace --enable-backtraces --enable-maintainer-mode
+    ./autogen.sh --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+        --enable-static-module=all --disable-shared \
+        --without-mysql --without-ffmpeg --without-ldap \
+        --enable-beta --enable-trace --enable-backtraces \
+        --enable-maintainer-mode
     make V=1 CFLAGS="-ggdb3 -O0" -j8
-
-How to create a self signed certificate for TLS
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-::
-
-    openssl req -days 1000 -new -x509 -nodes -out /etc/cherokee/ssl/cherokee.pem -keyout /etc/cherokee/ssl/cherokee.pem
+    make check
 
 How to create a release .tar.gz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ::
 
-    git clone http://github.com/cherokee/webserver.git
+    git clone https://github.com/cherokee/webserver.git
     cd webserver
-    ./autogen.sh
+    ./autogen.sh --disable-nls
     make dist-gzip
 
 The resulting file will be created in the current directory and will be
-a ``.tar.gz`` archive.
+a ``.tar.gz`` archive. ``make distcheck`` can be used to verify the
+tarball builds, installs and passes ``make check`` out of tree.

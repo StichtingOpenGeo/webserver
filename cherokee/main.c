@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -375,30 +375,30 @@ remove_pid_file (const char *file)
 static void
 pid_file_clean (const char *pid_file)
 {
-	char    *pid_file_worker;
-	cuint_t  len;
+	size_t len;
 
 	if (pid_file == NULL)
 		return;
 
-	/* Clean main choerkee pid file
+	/* Clean main Cherokee pid file
 	 */
 	remove_pid_file (pid_file);
 
-	/* Clean also "worker" pid file
+	/* Clean also "worker" pid file.  This runs from the signal
+	 * handler, so build the path in a bounded stack buffer instead
+	 * of allocating it.
 	 */
 	len = strlen (pid_file);
-	pid_file_worker = (char *) malloc (len + 8);
-	if (unlikely (pid_file_worker == NULL)) {
+	if (len + 8 > 4096) {
 		return;
 	}
 
-	memcpy (pid_file_worker, pid_file, len);
-	memcpy (pid_file_worker + len, ".worker\0", 8);
-
-	remove_pid_file (pid_file_worker);
-
-	free (pid_file_worker);
+	{
+		char pid_file_worker[4096];
+		memcpy (pid_file_worker, pid_file, len);
+		memcpy (pid_file_worker + len, ".worker\0", 8);
+		remove_pid_file (pid_file_worker);
+	}
 }
 
 static NORETURN void *
@@ -497,6 +497,8 @@ process_wait (pid_t wpid)
 static void
 signals_handler (int sig, siginfo_t *si, void *context)
 {
+	int saved_errno = errno;
+
 	UNUSED(context);
 
 	switch (sig) {
@@ -533,6 +535,8 @@ signals_handler (int sig, siginfo_t *si, void *context)
 		/* Forward the signal */
 		kill (pid, sig);
 	}
+
+	errno = saved_errno;
 }
 
 

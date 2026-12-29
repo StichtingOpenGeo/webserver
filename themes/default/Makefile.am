@@ -5,9 +5,9 @@ header.html  \
 footer.html  \
 entry.html   \
 theme.css    \
-logo.png
+logo.svg
 
-cherokeethemesdir = "$(prefix)/share/cherokee/themes/default/"
+cherokeethemesdir = $(datadir)/cherokee/themes/default
 cherokeethemes_DATA = $(THEME)
 
 EXTRA_DIST = $(THEME)

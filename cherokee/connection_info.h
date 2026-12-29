@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -51,6 +51,12 @@ typedef struct {
 	cherokee_buffer_t    percent;         /* tx * 100 / total_size */
 	cherokee_buffer_t    handler;         /* Connection handler */
 	cherokee_buffer_t    icon;            /* Icon filename */
+	cherokee_buffer_t    tls_protocol;    /* TLS version */
+	cherokee_buffer_t    tls_cipher;      /* TLS cipher suite */
+	cherokee_buffer_t    tls_sni;         /* TLS SNI server name */
+	cherokee_buffer_t    tls_session_reused; /* yes or no */
+	cherokee_buffer_t    tls_client_verify;  /* OK, NONE or error */
+	cherokee_buffer_t    tls_client_dn;   /* Client certificate subject */
 } cherokee_connection_info_t;
 
 #define CONN_INFO(i)  ((cherokee_connection_info_t *)(i))

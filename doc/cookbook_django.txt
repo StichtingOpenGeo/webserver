@@ -1,13 +1,7 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee: 1.2.2
-* Django 1.3
-* 2011/03/23
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Django
 
-Cookbook: Setting up Django
----------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
 
 Django is a fantastic high-level Python Web framework that can run
 nicely with Cherokee and either the
@@ -33,18 +27,8 @@ and wizard for that, so check it out. We can assure you it will be
 worth your time. The instructions on how to set up the Framework are
 the same, but the method in which Cherokee is configured varies.
 
-There is a
-link:http://www.cherokee-project.com/screencasts.html#django_flup[screencast]
-available at the
-link:http://www.cherokee-project.com/[Cherokee-Project website] to
-demonstrate how easy it is to use the Django wizard.
 
-.Django wizard
-image:media/images/screencast.png["Django wizard",
-link="http://www.cherokee-project.com/screencasts.html#django_flup"]
-
-
-=== Preparing the framework
+== Preparing the framework
 
 On Debian based systems this will be enough:
 ----
@@ -74,13 +58,13 @@ chmod a+rx manage.py
 
 Now you are ready to configure Cherokee.
 
-=== Preparing Cherokee
+== Preparing Cherokee
 
 You can either do it by hand, or you can use the appropriate wizard
 for a hassle-free configuration.
 
 To do so, simply access the `Virtual Servers` section in
-`Cherokee-Admin`, and click on the `Add` button at the top of the
+`cherokee-admin`, and click on the `Add` button at the top of the
 panel to show the list of available wizards. `Django` is located under
 the `Platforms` category. You can use this wizard both within your
 `Virtual Servers` list (in which case a new virtual server is
@@ -100,7 +84,7 @@ as any static content.
 That's it. You can stop reading now. Go enjoy your Django application
 running on Cherokee.
 
-=== Setting up Cherokee by hand
+== Setting up Cherokee by hand
 
 The following information details the steps needed to configure
 Cherokee by hand, which is not the recommended option. The wizards are

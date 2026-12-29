@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -95,12 +95,12 @@ thread_routine (void *data)
 
 	/* Step, step, step, ..
 	 */
-	while (likely (thread->exit == false)) {
-		cherokee_thread_step_MULTI_THREAD (thread, false);
+	while (likely (! CHEROKEE_ATOMIC_LOAD (&thread->exit))) {
+		cherokee_thread_step_MULTI_THREAD (thread, false,
+		                                   THREAD_SRV(thread)->fdwatch_msecs);
 	}
 
-	thread->ended = true;
-	pthread_detach (thread->thread);
+	CHEROKEE_MUTEX_UNLOCK (&thread->starting_lock);
 	pthread_exit (NULL);
 }
 #endif
@@ -119,12 +119,13 @@ cherokee_thread_unlock (cherokee_thread_t *thd)
 ret_t
 cherokee_thread_wait_end (cherokee_thread_t *thd)
 {
-	if (thd->ended)
+	if (thd->joined)
 		return ret_ok;
 
-	/* Wait until the thread exits
-	 */
+	/* Wait until the thread exits. The thread must remain joinable so
+	 * the thread object is not released while it is still unwinding. */
 	CHEROKEE_THREAD_JOIN (thd->thread);
+	thd->joined = true;
 	return ret_ok;
 }
 
@@ -151,7 +152,7 @@ cherokee_thread_new  (cherokee_thread_t      **thd,
 	INIT_LIST_HEAD (LIST(&n->polling_list));
 
 	n->exit                = false;
-	n->ended               = false;
+	n->joined              = false;
 	n->is_full             = false;
 
 	n->server              = server;
@@ -280,6 +281,21 @@ conn_set_mode (cherokee_thread_t        *thd,
 
 	cherokee_socket_set_status (&conn->socket, s);
 	cherokee_fdpoll_set_mode (thd->fdpoll, SOCKET_FD(&conn->socket), s);
+}
+
+
+static void
+conn_set_mode_from_socket (cherokee_thread_t        *thd,
+                           cherokee_connection_t    *conn,
+                           cherokee_socket_status_t  fallback)
+{
+	cherokee_socket_status_t status = conn->socket.blocking;
+
+	if ((status != socket_reading) && (status != socket_writing))
+		status = fallback;
+
+	conn_set_mode (thd, conn, status);
+	conn->socket.blocking = socket_closed;
 }
 
 
@@ -760,6 +776,7 @@ process_active_connections (cherokee_thread_t *thd)
 		/* Traffic shaping limiter
 		 */
 		if (conn->limit_blocked_until > 0) {
+			cherokee_connection_update_timeout (conn);
 			cherokee_thread_retire_active_connection (thd, conn);
 			cherokee_limiter_add_conn (&thd->limiter, conn);
 			continue;
@@ -770,8 +787,9 @@ process_active_connections (cherokee_thread_t *thd)
 		if (conn->options & conn_op_was_polling) {
 			BIT_UNSET (conn->options, conn_op_was_polling);
 		}
-		else if (conn->phase == phase_shutdown) {
-			; /* No FD check*/
+		else if ((conn->phase == phase_shutdown) &&
+		         (! (conn->options & conn_op_tls_shutdown_wait))) {
+			; /* No FD check needed unless TLS shutdown is waiting */
 		}
 		else if ((conn->phase == phase_reading_header) && (conn->incoming_header.len > 0)) {
 			; /* No need, there's info already */
@@ -879,6 +897,7 @@ process_active_connections (cherokee_thread_t *thd)
 			case ret_ok:
 				break;
 			case ret_eagain:
+				conn_set_mode_from_socket (thd, conn, socket_reading);
 				continue;
 			case ret_eof:
 			case ret_error:
@@ -953,7 +972,7 @@ process_active_connections (cherokee_thread_t *thd)
 			 * the new request.
 			 */
 			if ((conn->keepalive > 0) &&
-			    (conn->keepalive < CONN_SRV(conn)->keepalive_max))
+			    (conn->keepalive < CHEROKEE_ATOMIC_LOAD (&CONN_SRV(conn)->keepalive_max)))
 			{
 				cherokee_connection_update_timeout (conn);
 			}
@@ -1237,8 +1256,8 @@ process_active_connections (cherokee_thread_t *thd)
 			case ret_ok:
 				break;
 			case ret_eagain:
-				/* Blocking on socket read */
-				conn_set_mode (thd, conn, socket_reading);
+				/* Blocking on socket I/O */
+				conn_set_mode_from_socket (thd, conn, socket_reading);
 				continue;
 			case ret_deny:
 				/* Blocking on back-end write.
@@ -1247,7 +1266,11 @@ process_active_connections (cherokee_thread_t *thd)
 				continue;
 			case ret_eof:
 			case ret_error:
-				conn->error_code = http_internal_error;
+				if (unlikely (conn->post.too_large)) {
+					conn->error_code = http_request_entity_too_large;
+				} else {
+					conn->error_code = http_internal_error;
+				}
 				cherokee_connection_setup_error_handler (conn);
 				continue;
 			default:
@@ -1314,6 +1337,7 @@ process_active_connections (cherokee_thread_t *thd)
 			ret = cherokee_connection_send_header (conn);
 			switch (ret) {
 			case ret_eagain:
+				conn_set_mode_from_socket (thd, conn, socket_writing);
 				continue;
 
 			case ret_ok:
@@ -1348,6 +1372,7 @@ process_active_connections (cherokee_thread_t *thd)
 				ret = cherokee_connection_send_header_and_mmaped (conn);
 				switch (ret) {
 				case ret_eagain:
+					conn_set_mode_from_socket (thd, conn, socket_writing);
 					continue;
 
 				case ret_eof:
@@ -1373,6 +1398,10 @@ process_active_connections (cherokee_thread_t *thd)
 				break;
 
 			case ret_eof_have_data:
+				if (cherokee_buffer_is_empty (&conn->buffer)) {
+					maybe_purge_closed_connection (thd, conn);
+					continue;
+				}
 				ret = cherokee_connection_send (conn);
 
 				switch (ret) {
@@ -1380,6 +1409,7 @@ process_active_connections (cherokee_thread_t *thd)
 					maybe_purge_closed_connection (thd, conn);
 					continue;
 				case ret_eagain:
+					conn_set_mode_from_socket (thd, conn, socket_writing);
 					break;
 				case ret_eof:
 				case ret_error:
@@ -1390,12 +1420,16 @@ process_active_connections (cherokee_thread_t *thd)
 				break;
 
 			case ret_ok:
+				if (cherokee_buffer_is_empty (&conn->buffer)) {
+					continue;
+				}
 				ret = cherokee_connection_send (conn);
 
 				switch (ret) {
 				case ret_ok:
 					continue;
 				case ret_eagain:
+					conn_set_mode_from_socket (thd, conn, socket_writing);
 					break;
 				case ret_eof:
 				case ret_error:
@@ -1428,17 +1462,25 @@ process_active_connections (cherokee_thread_t *thd)
 		case phase_shutdown:
 			/* Perform a proper SSL/TLS shutdown
 			 */
+			BIT_UNSET (conn->options, conn_op_tls_shutdown_wait);
 			if (conn->socket.is_tls == TLS) {
-				ret = conn->socket.cryptor->shutdown (conn->socket.cryptor);
+				cherokee_socket_status_t blocking = socket_closed;
+
+				ret = cherokee_cryptor_socket_shutdown (conn->socket.cryptor, &blocking);
 				switch (ret) {
 				case ret_ok:
 				case ret_eof:
 				case ret_error:
 					break;
 
-				case ret_eagain:
-					conn_set_mode (thd, conn, socket_reading);
-					return ret_eagain;
+				case ret_eagain: {
+					cherokee_socket_status_t next = (blocking == socket_writing) ?
+						socket_writing : socket_reading;
+
+					conn_set_mode (thd, conn, next);
+					BIT_SET (conn->options, conn_op_tls_shutdown_wait);
+					continue;
+				}
 
 				default:
 					RET_UNKNOWN (ret);
@@ -1796,8 +1838,8 @@ should_accept_more (cherokee_thread_t *thd,
 	if (unlikely (thd->conns_num >= thd->conns_max))
 		return ret_deny;
 
-	if (unlikely ((THREAD_SRV(thd)->wanna_reinit) ||
-		      (THREAD_SRV(thd)->wanna_exit)))
+	if (unlikely ((CHEROKEE_ATOMIC_LOAD (&THREAD_SRV(thd)->wanna_reinit)) ||
+		      (CHEROKEE_ATOMIC_LOAD (&THREAD_SRV(thd)->wanna_exit))))
 		return ret_deny;
 #if 0
 	if (unlikely (cherokee_fdpoll_is_full(thd->fdpoll))) {
@@ -1816,7 +1858,7 @@ cherokee_thread_step_SINGLE_THREAD (cherokee_thread_t *thd)
 	cherokee_boolean_t accepting;
 	cherokee_list_t   *i;
 	cherokee_server_t *srv           = THREAD_SRV(thd);
-	int                fdwatch_msecs = srv->fdwatch_msecs;
+	int                fdwatch_msecs = cherokee_server_fdwatch_msecs (srv);
 
 	/* Try to update bogo_now
 	 */
@@ -1847,11 +1889,11 @@ cherokee_thread_step_SINGLE_THREAD (cherokee_thread_t *thd)
 
 	/* Graceful restart
 	 */
-	if (unlikely (srv->wanna_reinit)) {
+	if (unlikely (CHEROKEE_ATOMIC_LOAD (&srv->wanna_reinit))) {
 		if ((thd->active_list_num == 0) &&
 		    (thd->polling_list_num == 0))
 		{
-			thd->exit = true;
+			CHEROKEE_ATOMIC_STORE (&thd->exit, true);
 			return ret_eof;
 		}
 
@@ -1919,8 +1961,8 @@ watch_accept_MULTI_THREAD (cherokee_thread_t  *thd,
 	}
 
 	/* Shortcut: don't waste time on watch() */
-	if (unlikely ((srv->wanna_exit) ||
-	              ((srv->wanna_reinit) &&
+	if (unlikely ((CHEROKEE_ATOMIC_LOAD (&srv->wanna_exit)) ||
+	              ((CHEROKEE_ATOMIC_LOAD (&srv->wanna_reinit)) &&
 	               (thd->active_list_num  == 0) &&
 	               (thd->polling_list_num == 0))))
 	{
@@ -1994,13 +2036,13 @@ out:
 
 ret_t
 cherokee_thread_step_MULTI_THREAD (cherokee_thread_t  *thd,
-                                   cherokee_boolean_t  dont_block)
+                                   cherokee_boolean_t  dont_block,
+                                   int                 fdwatch_msecs)
 {
 	ret_t              ret;
 	cherokee_boolean_t time_updated;
 	cherokee_boolean_t can_block     = false;
 	cherokee_server_t *srv           = THREAD_SRV(thd);
-	int                fdwatch_msecs = srv->fdwatch_msecs;
 
 	/* Try to update bogo_now
 	 */
@@ -2032,17 +2074,17 @@ cherokee_thread_step_MULTI_THREAD (cherokee_thread_t  *thd,
 
 	/* Server wants to exit, and the thread has nothing to do
 	 */
-	if (unlikely (srv->wanna_exit)) {
-		thd->exit = true;
+	if (unlikely (CHEROKEE_ATOMIC_LOAD (&srv->wanna_exit))) {
+		CHEROKEE_ATOMIC_STORE (&thd->exit, true);
 		return ret_eof;
 	}
 
-	if (unlikely (srv->wanna_reinit))
+	if (unlikely (CHEROKEE_ATOMIC_LOAD (&srv->wanna_reinit)))
 	{
 		if ((thd->active_list_num == 0) &&
 		    (thd->polling_list_num == 0))
 		{
-			thd->exit = true;
+			CHEROKEE_ATOMIC_STORE (&thd->exit, true);
 			return ret_eof;
 		}
 
@@ -2059,7 +2101,7 @@ cherokee_thread_step_MULTI_THREAD (cherokee_thread_t  *thd,
 	/* Watch fds, and accept new connections
 	 */
 	can_block = ((dont_block == false) &&
-	             (thd->exit == false) &&
+	             (! CHEROKEE_ATOMIC_LOAD (&thd->exit)) &&
 	             (thd->active_list_num == 0) &&
 	             (thd->polling_list_num == 0) &&
 	             (thd->limiter.conns_num == 0));
@@ -2243,6 +2285,11 @@ ret_t
 cherokee_thread_inject_active_connection (cherokee_thread_t *thd, cherokee_connection_t *conn)
 {
 	ret_t ret;
+
+	/* A limiter wait is not idle time: refresh the timeout before the
+	 * connection re-enters the active set.
+	 */
+	cherokee_connection_update_timeout (conn);
 
 	ret = cherokee_fdpoll_add (thd->fdpoll, SOCKET_FD(&conn->socket), FDPOLL_MODE_WRITE);
 	if (ret != ret_ok) {

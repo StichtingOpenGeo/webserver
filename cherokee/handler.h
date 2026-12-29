@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -42,7 +42,8 @@ typedef enum {
 	hsupport_maybe_length  = 1 << 1,    /* It might include content-length         */
 	hsupport_range         = 1 << 2,    /* Can handle "Range: bytes=" requests     */
 	hsupport_error         = 1 << 3,    /* It is an error handler                  */
-	hsupport_full_headers  = 1 << 4     /* Handler adds the full header stack      */
+	hsupport_full_headers  = 1 << 4,    /* Handler adds the full header stack      */
+	hsupport_no_encoding   = 1 << 5     /* Content must not be encoded             */
 } cherokee_handler_support_t;
 
 

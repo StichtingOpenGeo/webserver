@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -49,7 +49,7 @@
 
 #define APP_COPY_NOTICE \
 	"Written by Alvaro Lopez Ortega <alvaro@alobbs.com>\n\n"                       \
-	"Copyright (C) 2001-2014 Alvaro Lopez Ortega.\n"                               \
+	"Copyright (C) 2001-2026 Alvaro Lopez Ortega.\n"                               \
 	"This is free software; see the source for copying conditions.  There is NO\n" \
 	"warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n"
 
@@ -556,7 +556,11 @@ check_for_python (void)
 	int         re;
 	pid_t       pid;
 	int         exitcode = -1;
+#ifdef PATH_PYTHON2
+	char const *args[]   = {"env", PATH_PYTHON2, "-c", "raise SystemExit", NULL};
+#else
 	char const *args[]   = {"env", "python2", "-c", "raise SystemExit", NULL};
+#endif
 
 	pid = fork();
 	if (pid == -1) {
@@ -595,7 +599,7 @@ signals_handler (int sig, siginfo_t *si, void *context)
 
 	case SIGINT:
 	case SIGTERM:
-		if (srv->wanna_exit) {
+		if (CHEROKEE_ATOMIC_LOAD (&srv->wanna_exit)) {
 			break;
 		}
 

@@ -4,7 +4,9 @@ AUTOMAKE_OPTIONS = subdir-objects
 
 AM_CPPFLAGS = \
 -I${top_srcdir} \
-$(PTHREAD_CFLAGS)
+-DCHEROKEE_BUILD \
+$(PTHREAD_CFLAGS) \
+$(PCRE_CFLAGS)
 
 #
 # Scripts
@@ -18,7 +20,7 @@ cherokee-admin-launcher
 #
 # Data
 #
-cherokeedepsdir = "$(datadir)/cherokee/deps"
+cherokeedepsdir = $(datadir)/cherokee/deps
 cherokeedeps_DATA = \
 common.deps \
 combined.deps \
@@ -35,14 +37,6 @@ post_report.deps
 #
 # External sources
 #
-zlib_src =     \
-zlib/deflate.c \
-zlib/deftree.c \
-zlib/defutil.h \
-zlib/zconf.h   \
-zlib/zlib.h    \
-zlib/zutil.h
-
 pcre_src = \
 pcre/ucp.h \
 pcre/pcre.h \
@@ -72,11 +66,11 @@ BUILT_SOURCES = \
 errors.h \
 errors_defs.h
 
-errors.h: errors.py error_list.py
-	$(PYTHON) errors.py --errors $@
+errors.h: $(srcdir)/errors.py $(srcdir)/error_list.py
+	$(PYTHON) $(srcdir)/errors.py --errors $@
 
-errors_defs.h: errors.py error_list.py
-	$(PYTHON) errors.py --defines $@
+errors_defs.h: $(srcdir)/errors.py $(srcdir)/error_list.py
+	$(PYTHON) $(srcdir)/errors.py --defines $@
 
 
 #
@@ -88,8 +82,6 @@ endif
 
 if USE_INTERNAL_PCRE
 internal_pcre_src=$(pcre_src)
-else
-external_pcre_lib=-lpcre
 endif
 
 #
@@ -310,11 +302,13 @@ rule_geoip.h
 
 libplugin_geoip_la_LDFLAGS = $(module_ldflags)
 libplugin_geoip_la_SOURCES = $(rule_geoip)
-libplugin_geoip_la_LIBADD  = -lGeoIP
+libplugin_geoip_la_CFLAGS  = $(GEOIP_CFLAGS)
+libplugin_geoip_la_LIBADD  = $(GEOIP_LIBS)
 
-if STATIC_RULE_HEADER
-static_rule_geoip_src = $(rule_geoip)
-static_rule_geoip_lib = -lGeoIP
+if STATIC_RULE_GEOIP
+static_rule_geoip_src   = $(rule_geoip)
+static_rule_geoip_lib   = $(GEOIP_LIBS)
+static_rule_geoip_flags = $(GEOIP_CFLAGS)
 else
 dynamic_rule_geoip_lib = libplugin_geoip.la
 endif
@@ -443,17 +437,16 @@ endif
 #
 # Collector RRD
 #
-if !STATIC_COLLECTOR_RRD
-rrd_common = rrd_tools.h rrd_tools.c
-endif
+rrd_tools = \
+rrd_tools.h \
+rrd_tools.c
 
 collector_rrd = \
-$(rrd_common) \
 collector_rrd.c \
 collector_rrd.h
 
 libplugin_rrd_la_LDFLAGS = $(module_ldflags)
-libplugin_rrd_la_SOURCES = $(collector_rrd)
+libplugin_rrd_la_SOURCES = $(rrd_tools) $(collector_rrd)
 
 if STATIC_COLLECTOR_RRD
 static_collector_rrd_src = $(collector_rrd)
@@ -568,18 +561,13 @@ endif
 #
 # Handler render_rrd
 #
-if !STATIC_HANDLER_RENDER_RRD
-rrd_common = rrd_tools.h rrd_tools.c
-endif
-
 handler_render_rrd = \
-$(rrd_common) \
 handler_render_rrd.c \
 handler_render_rrd.h \
 logo.inc
 
 libplugin_render_rrd_la_LDFLAGS = $(module_ldflags)
-libplugin_render_rrd_la_SOURCES = $(handler_render_rrd) $(handler_file)
+libplugin_render_rrd_la_SOURCES = $(rrd_tools) $(handler_render_rrd) $(handler_file)
 
 if STATIC_HANDLER_RENDER_RRD
 static_handler_render_rrd_src = $(handler_render_rrd)
@@ -761,7 +749,6 @@ libplugin_proxy_la_SOURCES = $(handler_proxy)
 
 if STATIC_HANDLER_PROXY
 static_handler_proxy_src = $(handler_proxy)
-static_handler_proxy_lib = libcherokee-client.la
 else
 dynamic_handler_proxy_lib = libplugin_proxy.la
 endif
@@ -887,7 +874,9 @@ endif
 #
 handler_streaming = \
 handler_streaming.c \
-handler_streaming.h
+handler_streaming.h \
+media.c \
+media.h
 
 libplugin_streaming_la_LDFLAGS = $(module_ldflags)
 libplugin_streaming_la_SOURCES = $(handler_streaming)
@@ -912,14 +901,15 @@ handler_dbslayer = \
 handler_dbslayer.h \
 handler_dbslayer.c
 
-libplugin_dbslayer_la_LDFLAGS = $(module_ldflags) $(MYSQL_LDFLAGS)
+libplugin_dbslayer_la_LDFLAGS = $(module_ldflags)
 libplugin_dbslayer_la_SOURCES = $(handler_dbslayer)
 libplugin_dbslayer_la_CFLAGS  = $(MYSQL_CFLAGS)
+libplugin_dbslayer_la_LIBADD  = $(MYSQL_LIBS)
 
 if HAVE_MYSQL
 if STATIC_HANDLER_DBSLAYER
 static_handler_dbslayer_src   = $(handler_dbslayer)
-static_handler_dbslayer_lib   = $(MYSQL_LDFLAGS)
+static_handler_dbslayer_lib   = $(MYSQL_LIBS)
 static_handler_dbslayer_flags = $(MYSQL_CFLAGS)
 else
 dynamic_handler_dbslayer_lib = libplugin_dbslayer.la
@@ -968,34 +958,92 @@ endif
 #
 # Encoder GZip
 #
+if HAVE_ZLIB
 encoder_gzip = \
 encoder_gzip.h \
 encoder_gzip.c
 
 libplugin_gzip_la_LDFLAGS = $(module_ldflags)
 libplugin_gzip_la_SOURCES = $(encoder_gzip)
+libplugin_gzip_la_CFLAGS  = $(ZLIB_CFLAGS)
+libplugin_gzip_la_LIBADD  = $(ZLIB_LIBS)
 
 if STATIC_ENCODER_GZIP
-static_encoder_gzip_src = $(encoder_gzip)
+static_encoder_gzip_src   = $(encoder_gzip)
+static_encoder_gzip_lib   = $(ZLIB_LIBS)
+static_encoder_gzip_flags = $(ZLIB_CFLAGS)
 else
 dynamic_encoder_gzip_lib = libplugin_gzip.la
+endif
 endif
 
 
 #
 # Encoder Deflate
 #
+if HAVE_ZLIB
 encoder_deflate = \
 encoder_deflate.h \
 encoder_deflate.c
 
 libplugin_deflate_la_LDFLAGS = $(module_ldflags)
 libplugin_deflate_la_SOURCES = $(encoder_deflate)
+libplugin_deflate_la_CFLAGS  = $(ZLIB_CFLAGS)
+libplugin_deflate_la_LIBADD  = $(ZLIB_LIBS)
 
 if STATIC_ENCODER_DEFLATE
-static_encoder_deflate_src = $(encoder_deflate)
+static_encoder_deflate_src   = $(encoder_deflate)
+static_encoder_deflate_lib   = $(ZLIB_LIBS)
+static_encoder_deflate_flags = $(ZLIB_CFLAGS)
 else
 dynamic_encoder_deflate_lib = libplugin_deflate.la
+endif
+endif
+
+
+#
+# Encoder Brotli
+#
+if HAVE_BROTLI
+encoder_brotli = \
+encoder_brotli.h \
+encoder_brotli.c
+
+libplugin_brotli_la_LDFLAGS = $(module_ldflags)
+libplugin_brotli_la_SOURCES = $(encoder_brotli)
+libplugin_brotli_la_CFLAGS  = $(BROTLI_CFLAGS)
+libplugin_brotli_la_LIBADD  = $(BROTLI_LIBS)
+
+if STATIC_ENCODER_BROTLI
+static_encoder_brotli_src   = $(encoder_brotli)
+static_encoder_brotli_lib   = $(BROTLI_LIBS)
+static_encoder_brotli_flags = $(BROTLI_CFLAGS)
+else
+dynamic_encoder_brotli_lib = libplugin_brotli.la
+endif
+endif
+
+
+#
+# Encoder Zstandard
+#
+if HAVE_ZSTD
+encoder_zstd = \
+encoder_zstd.h \
+encoder_zstd.c
+
+libplugin_zstd_la_LDFLAGS = $(module_ldflags)
+libplugin_zstd_la_SOURCES = $(encoder_zstd)
+libplugin_zstd_la_CFLAGS  = $(ZSTD_CFLAGS)
+libplugin_zstd_la_LIBADD  = $(ZSTD_LIBS)
+
+if STATIC_ENCODER_ZSTD
+static_encoder_zstd_src   = $(encoder_zstd)
+static_encoder_zstd_lib   = $(ZSTD_LIBS)
+static_encoder_zstd_flags = $(ZSTD_CFLAGS)
+else
+dynamic_encoder_zstd_lib = libplugin_zstd.la
+endif
 endif
 
 
@@ -1060,11 +1108,13 @@ validator_pam.h
 
 libplugin_pam_la_LDFLAGS = $(module_ldflags)
 libplugin_pam_la_SOURCES = $(validator_pam)
-libplugin_pam_la_LIBADD  = -lpam
+libplugin_pam_la_CFLAGS  = $(PAM_CFLAGS)
+libplugin_pam_la_LIBADD  = $(PAM_LIBS)
 
 if STATIC_VALIDATOR_PAM
-static_validator_pam_src = $(validator_pam)
-static_validator_pam_lib = -lpam
+static_validator_pam_src   = $(validator_pam)
+static_validator_pam_lib   = $(PAM_LIBS)
+static_validator_pam_flags = $(PAM_CFLAGS)
 else
 dynamic_validator_pam_lib = libplugin_pam.la
 endif
@@ -1081,11 +1131,13 @@ validator_ldap.h
 
 libplugin_ldap_la_LDFLAGS = $(module_ldflags)
 libplugin_ldap_la_SOURCES = $(validator_ldap)
-libplugin_ldap_la_LIBADD  = -lldap
+libplugin_ldap_la_CFLAGS  = $(LDAP_CFLAGS)
+libplugin_ldap_la_LIBADD  = $(LDAP_LIBS)
 
 if STATIC_VALIDATOR_LDAP
-static_validator_ldap_src = $(validator_ldap)
-static_validator_ldap_lib = -lldap
+static_validator_ldap_src   = $(validator_ldap)
+static_validator_ldap_lib   = $(LDAP_LIBS)
+static_validator_ldap_flags = $(LDAP_CFLAGS)
 else
 dynamic_validator_ldap_lib = libplugin_ldap.la
 endif
@@ -1093,20 +1145,21 @@ endif
 
 
 #
+# Shared file validator helpers.  Dynamic plugins carry their own
+# copy; static builds include the helpers once in the server library.
+#
+validator_file_file = validator_file.h validator_file.c
+
+#
 # Validator htpasswd
 #
-if !STATIC_VALIDATOR_HTPASSWD
-validator_file_file = validator_file.h validator_file.c
-endif
-
 if USE_CRYPT
 validator_htpasswd = \
-$(validator_file_file) \
 validator_htpasswd.c \
 validator_htpasswd.h
 
 libplugin_htpasswd_la_LDFLAGS = $(module_ldflags)
-libplugin_htpasswd_la_SOURCES = $(validator_htpasswd)
+libplugin_htpasswd_la_SOURCES = $(validator_file_file) $(validator_htpasswd)
 libplugin_htpasswd_la_LIBADD  = $(CRYPT_LIBS)
 libplugin_htpasswd_la_CFLAGS  = $(CRYPT_CFLAGS)
 
@@ -1122,17 +1175,12 @@ endif
 #
 # Validator plain text
 #
-if !STATIC_VALIDATOR_PLAIN
-validator_file_file = validator_file.h validator_file.c
-endif
-
 validator_plain = \
-$(validator_file_file) \
 validator_plain.c \
 validator_plain.h
 
 libplugin_plain_la_LDFLAGS = $(module_ldflags)
-libplugin_plain_la_SOURCES = $(validator_plain)
+libplugin_plain_la_SOURCES = $(validator_file_file) $(validator_plain)
 
 if STATIC_VALIDATOR_PLAIN
 static_validator_plain_src = $(validator_plain)
@@ -1144,17 +1192,12 @@ endif
 #
 # Validator htdigest
 #
-if !STATIC_VALIDATOR_HTDIGEST
-validator_file_file = validator_file.h validator_file.c
-endif
-
 validator_htdigest =   \
-$(validator_file_file) \
 validator_htdigest.c   \
 validator_htdigest.h
 
 libplugin_htdigest_la_LDFLAGS = $(module_ldflags)
-libplugin_htdigest_la_SOURCES = $(validator_htdigest)
+libplugin_htdigest_la_SOURCES = $(validator_file_file) $(validator_htdigest)
 
 if STATIC_VALIDATOR_HTDIGEST
 static_validator_htdigest_src = $(validator_htdigest)
@@ -1187,14 +1230,15 @@ validator_mysql = \
 validator_mysql.c \
 validator_mysql.h
 
-libplugin_mysql_la_LDFLAGS = $(module_ldflags) $(MYSQL_LDFLAGS)
+libplugin_mysql_la_LDFLAGS = $(module_ldflags)
 libplugin_mysql_la_SOURCES = $(validator_mysql)
 libplugin_mysql_la_CFLAGS  = $(MYSQL_CFLAGS)
+libplugin_mysql_la_LIBADD  = $(MYSQL_LIBS)
 
 if HAVE_MYSQL
 if STATIC_VALIDATOR_MYSQL
 static_validator_mysql_src   = $(validator_mysql)
-static_validator_mysql_lib   = $(MYSQL_LDFLAGS)
+static_validator_mysql_lib   = $(MYSQL_LIBS)
 static_validator_mysql_flags = $(MYSQL_CFLAGS)
 else
 dynamic_validator_mysql_lib = libplugin_mysql.la
@@ -1207,17 +1251,17 @@ endif
 #
 cryptor_libssl = \
 cryptor_libssl.c \
-cryptor_libssl.h
+cryptor_libssl.h \
+cryptor_libssl_compat.h
 
 cryptor_libssl_dist = \
-cryptor_libssl_dh_512.c \
-cryptor_libssl_dh_1024.c \
 cryptor_libssl_dh_2048.c \
 cryptor_libssl_dh_4096.c
 
-libplugin_libssl_la_LDFLAGS = $(module_ldflags) $(LIBSSL_LIBS)
+libplugin_libssl_la_LDFLAGS = $(module_ldflags)
 libplugin_libssl_la_SOURCES = $(cryptor_libssl)
 libplugin_libssl_la_CFLAGS  = $(LIBSSL_CFLAGS)
+libplugin_libssl_la_LIBADD  = $(LIBSSL_LIBS)
 
 if USE_OPENSSL
 if STATIC_CRYPTOR_LIBSSL
@@ -1295,7 +1339,7 @@ libcherokee_base_la_LIBADD = \
 $(RT_LIBS) \
 $(PTHREAD_LIBS) \
 $(PTHREAD_CFLAGS) \
-$(external_pcre_lib)
+$(PCRE_LIBS)
 
 libcherokee_client_la_LDFLAGS = $(common_ldflags) $(library_soname)
 libcherokee_client_la_LIBADD = \
@@ -1307,11 +1351,19 @@ libcherokee_server_la_LDFLAGS = $(common_ldflags) $(library_soname)
 libcherokee_server_la_CFLAGS = \
 $(static_validator_htpasswd_flags) \
 $(static_validator_mysql_flags) \
+$(static_validator_pam_flags) \
+$(static_validator_ldap_flags) \
+$(static_rule_geoip_flags) \
 $(static_cryptor_libssl_flags) \
+$(LIBSSL_CFLAGS) \
 $(static_handler_dbslayer_flags) \
 $(static_handler_zeromq_flags) \
 $(static_handler_tmi_flags) \
 $(static_handler_streaming_flags)
+$(static_encoder_gzip_flags) \
+$(static_encoder_deflate_flags) \
+$(static_encoder_brotli_flags) \
+$(static_encoder_zstd_flags)
 
 libcherokee_server_la_LIBADD = \
 $(PTHREAD_LIBS) \
@@ -1321,12 +1373,17 @@ $(static_validator_ldap_lib) \
 $(static_rule_geoip_lib) \
 $(static_validator_htpasswd_lib) \
 $(static_validator_mysql_lib) \
-$(static_handler_proxy_lib) \
+$(static_client_lib) \
 $(static_handler_dbslayer_lib) \
 $(static_handler_zeromq_lib) \
 $(static_handler_tmi_lib) \
 $(static_handler_streaming_lib) \
+$(static_encoder_gzip_lib) \
+$(static_encoder_deflate_lib) \
+$(static_encoder_brotli_lib) \
+$(static_encoder_zstd_lib) \
 $(static_cryptor_libssl_lib) \
+$(LIBSSL_LIBS) \
 libcherokee-base.la
 
 
@@ -1352,7 +1409,6 @@ endif
 
 
 libcherokee_base_la_SOURCES = \
-$(zlib_src) \
 $(internal_pcre_src) \
 $(internal_getopt_src) \
 $(poll_poll_src) \
@@ -1389,8 +1445,6 @@ util.h \
 util.c \
 error_log.h \
 error_log.c \
-errors.h \
-errors_defs.h \
 human_strcmp.h \
 human_strcmp.c \
 trace.h \
@@ -1432,6 +1486,8 @@ dtm.c \
 header.h \
 header-protected.h \
 header.c \
+accept_encoding.h \
+accept_encoding.c \
 access.h \
 access.c \
 regex.h \
@@ -1487,17 +1543,7 @@ if STATIC_HANDLER_UWSGI
 	     	 handler_cgi_base.c
 endif
 
-if STATIC_VALIDATOR_PLAIN
-   common_val_file = validator_file.h \
-				 validator_file.c
-endif
-
-if STATIC_VALIDATOR_HTPASSWD
-   common_val_file = validator_file.h \
-				 validator_file.c
-endif
-
-if STATIC_VALIDATOR_HTDIGEST
+if STATIC_VALIDATOR_FILE
    common_val_file = validator_file.h \
 				 validator_file.c
 endif
@@ -1510,6 +1556,71 @@ endif
 if STATIC_HANDLER_RENDER_RRD
    common_rrd_tools = rrd_tools.h \
 				  rrd_tools.c
+endif
+
+# Helper sources for static modules.  Dynamic plugins carry their own
+# copies or load the dependency module; static builds include each helper
+# once in the server library.
+
+if !STATIC_HANDLER_FILE
+if STATIC_HANDLER_CGI
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_FCGI
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_SCGI
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_UWSGI
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_STREAMING
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_SECDOWNLOAD
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_RENDER_RRD
+common_file_src = $(handler_file)
+endif
+if STATIC_HANDLER_COMMON
+common_file_src = $(handler_file)
+endif
+endif
+
+if !STATIC_HANDLER_DIRLIST
+if STATIC_HANDLER_COMMON
+common_dirlist_src = $(handler_dirlist)
+endif
+endif
+
+if !STATIC_HANDLER_REDIR
+if STATIC_HANDLER_ERROR_REDIR
+common_redir_src = $(handler_redir)
+endif
+endif
+
+if !STATIC_LOGGER_NCSA
+if STATIC_LOGGER_COMBINED
+common_ncsa_src = $(logger_ncsa)
+endif
+endif
+
+if !STATIC_POST_TRACK
+if STATIC_POST_REPORT
+common_post_track_src = $(post_track)
+endif
+endif
+
+if STATIC_HANDLER_ADMIN
+static_client_lib = libcherokee-client.la
+endif
+if STATIC_HANDLER_CUSTOM_ERROR
+static_client_lib = libcherokee-client.la
+endif
+if STATIC_HANDLER_PROXY
+static_client_lib = libcherokee-client.la
 endif
 
 libcherokee_server_la_SOURCES = \
@@ -1571,6 +1682,8 @@ $(static_logger_combined_src) \
 \
 $(static_encoder_gzip_src) \
 $(static_encoder_deflate_src) \
+$(static_encoder_brotli_src) \
+$(static_encoder_zstd_src) \
 \
 $(static_validator_pam_src) \
 $(static_validator_ldap_src) \
@@ -1589,6 +1702,14 @@ $(static_balancer_failover_src) \
 $(common_cgi) \
 $(common_val_file) \
 $(common_rrd_tools) \
+$(common_file_src) \
+$(common_dirlist_src) \
+$(common_redir_src) \
+$(common_ncsa_src) \
+$(common_post_track_src) \
+\
+ocsp.h \
+ocsp.c \
 \
 connection.h \
 connection-protected.h \
@@ -1658,6 +1779,10 @@ avl_flcache.c
 # Header files
 #
 libcherokeeincludedir = $(includedir)/cherokee
+nodist_libcherokeeinclude_HEADERS = \
+cherokee-config.h \
+errors_defs.h
+
 libcherokeeinclude_HEADERS = \
 cherokee.h \
 \
@@ -1682,6 +1807,7 @@ cache.h \
 iocache.h \
 module.h \
 cryptor.h \
+ocsp.h \
 nullable.h \
 \
 config_node.h \
@@ -1702,13 +1828,27 @@ downloader.h \
 connection_info.h \
 \
 avl.h \
-avl_r.h
+avl_generic.h \
+avl_flcache.h \
+avl_r.h \
+collector.h \
+common-internal.h \
+error_log.h \
+flcache.h \
+gen_evhost.h \
+logger_writer.h \
+rule_list.h \
+socket.h \
+socket_lowlevel.h \
+threading.h \
+virtual_server.h \
+vrule.h
 
 
 #
 # Cherokee plugins
 #
-plugindir = "$(libdir)/cherokee"
+plugindir = $(libdir)/cherokee
 plugin_LTLIBRARIES = \
 $(dynamic_rule_directory_lib) \
 $(dynamic_rule_extensions_lib) \
@@ -1758,6 +1898,8 @@ $(dynamic_handler_dbslayer_lib) \
 $(dynamic_handler_admin_lib) \
 $(dynamic_encoder_gzip_lib) \
 $(dynamic_encoder_deflate_lib) \
+$(dynamic_encoder_brotli_lib) \
+$(dynamic_encoder_zstd_lib) \
 $(dynamic_logger_ncsa_lib) \
 $(dynamic_logger_custom_lib) \
 $(dynamic_logger_combined_lib) \
@@ -1804,14 +1946,19 @@ cherokee_admin_LDFLAGS = $(cherokee_worker_LDFLAGS)
 
 
 CLEANFILES = \
-config.h
+config.h \
+errors.h \
+errors_defs.h
 
 EXTRA_DIST = \
+admin_request.c \
+admin_request.h \
+cherokee_show.c \
+logger-protected.h \
 pcre/LICENCE \
 errors.py \
 error_list.py \
-errors.h \
-errors_defs.h \
+cherokee-config.h.in \
 $(pcre_src) \
 $(getopt_src) \
 $(bin_SCRIPTS) \
@@ -1821,4 +1968,4 @@ $(cherokeedeps_DATA) \
 $(cryptor_libssl_dist)
 
 distclean-local:
-	$(RM) -f loader.autoconf.h loader.autoconf.inc errors.h errors_defs.h
+	$(RM) -f loader.autoconf.h loader.autoconf.inc

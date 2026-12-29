@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -223,7 +223,7 @@
 "<a href=\"http://www.alobbs.com/\">Alvaro Lopez Ortega</a> &lt;alvaro@alobbs.com&gt;"
 
 #define LICENSE                                                                                         \
-"<p>Copyright (C) 2001 - 2013 " AUTHOR "</p>"                                                       CRLF\
+"<p>Copyright (C) 2001 - 2026 " AUTHOR "</p>"                                                       CRLF\
 "<p>This program is free software; you can redistribute it and/or"                                  CRLF\
 "modify it under the terms of version 2 of the GNU General Public"                                  CRLF\
 "License as published by the Free Software Foundation.</p>"                                         CRLF\
@@ -772,6 +772,25 @@ add_detailed_connections (cherokee_dwriter_t *writer, cherokee_list_t *infos)
 		if (! cherokee_buffer_is_empty (&info->icon)) {
 			cherokee_dwriter_cstring (writer, "icon");
 			cherokee_dwriter_bstring (writer, &info->icon);
+		}
+
+		if (! cherokee_buffer_is_empty (&info->tls_protocol)) {
+			cherokee_dwriter_cstring (writer, "tls_protocol");
+			cherokee_dwriter_bstring (writer, &info->tls_protocol);
+			cherokee_dwriter_cstring (writer, "tls_cipher");
+			cherokee_dwriter_bstring (writer, &info->tls_cipher);
+			cherokee_dwriter_cstring (writer, "tls_session_reused");
+			cherokee_dwriter_bstring (writer, &info->tls_session_reused);
+			cherokee_dwriter_cstring (writer, "tls_client_verify");
+			cherokee_dwriter_bstring (writer, &info->tls_client_verify);
+			if (! cherokee_buffer_is_empty (&info->tls_sni)) {
+				cherokee_dwriter_cstring (writer, "tls_sni");
+				cherokee_dwriter_bstring (writer, &info->tls_sni);
+			}
+			if (! cherokee_buffer_is_empty (&info->tls_client_dn)) {
+				cherokee_dwriter_cstring (writer, "tls_client_dn");
+				cherokee_dwriter_bstring (writer, &info->tls_client_dn);
+			}
 		}
 
 		cherokee_dwriter_dict_close (writer);

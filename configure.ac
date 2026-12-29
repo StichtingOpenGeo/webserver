@@ -2,7 +2,7 @@ dnl -*- mode: m4-mode -*-
 dnl Process this file with autoconf to produce a configure script.
 
 AC_COPYRIGHT([
-Copyright (C) 2001-2014 Alvaro Lopez Ortega
+Copyright (C) 2001-2026 Alvaro Lopez Ortega
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of version 2 of the GNU General Public
@@ -20,19 +20,37 @@ USA
 ])
 
 dnl require autoconf 2.68
-AC_PREREQ([2.68])
+AC_PREREQ([2.73])
 
 dnl Version
 m4_define([cherokee_major_version], [1])
-m4_define([cherokee_minor_version], [2])
-m4_define([cherokee_micro_version], [104])
+m4_define([cherokee_minor_version], [4])
+m4_define([cherokee_micro_version], [0])
 m4_define([cherokee_version], m4_format('%s.%s.%s', cherokee_major_version, cherokee_minor_version, cherokee_micro_version))
 
 dnl Init autoconf and automake
-AC_INIT([cherokee], [cherokee_version], [http://bugs.cherokee-project.com/], [cherokee])
+AC_INIT([cherokee],[cherokee_version],[https://github.com/cherokee/webserver/issues],[cherokee])
 AC_CONFIG_SRCDIR([cherokee/server.c])
 AC_CONFIG_MACRO_DIR([m4])
-AM_INIT_AUTOMAKE([no-define])
+
+# Collect repeated --enable-static-module options before configure's
+# canonical host detection or option loop can replace the positional
+# parameters.
+cherokee_static_module_values=""
+cherokee_static_module_bare="no"
+for ac_orig_arg in "$@"; do
+  case "$ac_orig_arg" in
+    --enable-static-module=*)
+      cherokee_static_module_values="$cherokee_static_module_values ${ac_orig_arg#--enable-static-module=}"
+      ;;
+    --enable-static-module)
+      cherokee_static_module_bare="yes"
+      ;;
+  esac
+done
+
+AC_USE_SYSTEM_EXTENSIONS
+AM_INIT_AUTOMAKE([foreign no-define])
 
 dnl Define version
 AC_DEFINE(PACKAGE_MAJOR_VERSION, "cherokee_major_version", [Version string])
@@ -48,37 +66,48 @@ AC_SUBST(PACKAGE_MICRO_VERSION)
 
 dnl Define library soname
 CHEROKEE_AGE=0
-CHEROKEE_CURRENT=0
-CHEROKEE_REVISION=1
+CHEROKEE_CURRENT=1
+CHEROKEE_REVISION=0
 AC_SUBST(CHEROKEE_AGE)
 AC_SUBST(CHEROKEE_CURRENT)
 AC_SUBST(CHEROKEE_REVISION)
 
-AC_DEFINE_UNQUOTED(CHEROKEE_CONFIG_ARGS, "$ac_configure_args", [configure arguments])
+cherokee_config_args_escaped=$(printf '%s' "$ac_configure_args" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' ')
+AC_DEFINE_UNQUOTED([CHEROKEE_CONFIG_ARGS], ["$cherokee_config_args_escaped"], [configure arguments])
 
-dnl Check the SVN revision
-AC_ARG_ENABLE(beta, AC_HELP_STRING([--enable-beta], [Enable beta development]),
+dnl Beta version
+AC_ARG_ENABLE(beta, AS_HELP_STRING([--enable-beta],[Enable beta development]),
 		    is_beta="$enableval", is_beta="no")
 
 if test x"$is_beta" = "xyes"; then
   dnl Figure revision
-  today=`date +'%y%m%d'`
-  git_hash=`git log -1 --pretty=tformat:%h`
+  if test -n "$SOURCE_DATE_EPOCH"; then
+    today=`date -u -d "@$SOURCE_DATE_EPOCH" +'%Y%m%d' 2>/dev/null || date -u -r "$SOURCE_DATE_EPOCH" +'%Y%m%d' 2>/dev/null || date -u +'%Y%m%d'`
+  else
+    today=`date -u +'%Y%m%d'`
+  fi
+
+  git_hash=""
+  if test -d "$srcdir/.git" || test -f "$srcdir/.git"; then
+    if command -v git >/dev/null 2>&1; then
+      git_hash=`git -C "$srcdir" log -1 --pretty=format:%h 2>/dev/null`
+    fi
+  fi
+  if test -z "$git_hash"; then
+    git_hash="nogit"
+  fi
 
   PACKAGE_PATCH_VERSION="b${today}_${git_hash}"
 
-  dnl Redefine versions
+  dnl Redefine version
   PACKAGE_VERSION="$PACKAGE_MAJOR_VERSION.$PACKAGE_MINOR_VERSION.$PACKAGE_MICRO_VERSION$PACKAGE_PATCH_VERSION"
   AC_DEFINE_UNQUOTED(PACKAGE_VERSION, "${PACKAGE_VERSION}", [Package version])
-
-  VERSION="$PACKAGE_MAJOR_VERSION.$PACKAGE_MINOR_VERSION.$PACKAGE_MICRO_VERSION$PACKAGE_PATCH_VERSION"
-  AC_DEFINE(VERSION, $VERSION, [Software version])
 else
-
   PACKAGE_PATCH_VERSION=""
 fi
 
 dnl Path version
+VERSION="$PACKAGE_VERSION"
 AC_SUBST(PACKAGE_PATCH_VERSION)
 AC_DEFINE_UNQUOTED(PACKAGE_PATCH_VERSION, "${PACKAGE_PATCH_VERSION}", [Version string])
 
@@ -164,28 +193,46 @@ AC_MSG_RESULT($CPU_CACHE_LINE)
 dnl
 dnl OS string
 dnl
-AC_ARG_ENABLE(os_string, AC_HELP_STRING([--enable-os-string=STR], [Set a customized OS type string]), [os_string="$enableval"])
+AC_ARG_ENABLE(os_string, AS_HELP_STRING([--enable-os-string=STR],[Set a customized OS type string]), [os_string="$enableval"])
 AC_DEFINE_UNQUOTED(OS_TYPE, "${os_string}", [OS type])
 
 dnl
 dnl Tracing
 dnl
-AC_ARG_ENABLE(trace, AC_HELP_STRING([--enable-trace], [Enable trace facility]),
-   [enable_trace="$enableval"
-    AC_DEFINE(TRACE_ENABLED, 1, [Trace facility])
-   ], [enable_trace="no"])
+AC_ARG_ENABLE(trace, AS_HELP_STRING([--enable-trace],[Enable trace facility]),
+   [enable_trace="$enableval"], [enable_trace="no"])
+if test x"$enable_trace" = "xyes"; then
+  AC_DEFINE(TRACE_ENABLED, 1, [Trace facility])
+fi
 
 dnl
 dnl Backtraces
 dnl
-AC_ARG_ENABLE(backtraces, AC_HELP_STRING([--enable-backtraces], [Enable backtraces on error]),
-   [enable_backtraces="$enableval"
+AC_ARG_ENABLE(backtraces, AS_HELP_STRING([--enable-backtraces],[Enable backtraces on error]),
+   [enable_backtraces="$enableval"], [enable_backtraces="no"])
+if test x"$enable_backtraces" = "xyes"; then
+  have_backtrace=no
+  AC_CHECK_HEADER([execinfo.h], [
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <execinfo.h>]], [[
+        void *bt[1];
+        backtrace(bt, 1);
+    ]])], [have_backtrace=yes], [have_backtrace=no])
+  ], [have_backtrace=no])
+  if test x"$have_backtrace" = "xyes"; then
     AC_DEFINE(BACKTRACES_ENABLED, 1, [Backtracing facility])
-   ], [enable_backtraces="no"])
+  else
+    AC_MSG_ERROR([--enable-backtraces was requested but execinfo.h or backtrace() is not available])
+  fi
+fi
 
 dnl
 dnl Dynamic library loading library
 dnl
+RT_LIBS=""
+PKG_REQUIRES_PRIVATE=""
+AC_SUBST([RT_LIBS])
+AC_SUBST([PKG_REQUIRES_PRIVATE])
+AC_SUBST([LIBDL], ["$libdl"])
 LIBS="$LIBS $libdl"
 AC_DEFINE_UNQUOTED(SO_SUFFIX, "${so_suffix}", [Dynamic loading libraries extension])
 AC_DEFINE_UNQUOTED(MOD_SUFFIX, "${mod_suffix}", [Dynamic modules extension])
@@ -197,28 +244,22 @@ LIBTOOL_EXPORT_OPTIONS=
 AC_SUBST(LIBTOOL_EXPORT_OPTIONS)
 
 dnl Set the Version
-AM_INIT_AUTOMAKE
 AM_MAINTAINER_MODE
 
 AC_CONFIG_HEADERS(config.h)
 AC_SUBST(VERSION)
 
-dnl Initialize Libtool
-m4_ifdef([LT_INIT], [LT_INIT([dlopen shared static])], [AC_LIBTOOL_DLOPEN])
-
 dnl Paths
 AC_PROG_CC
-AC_PROG_CC_STDC
+CHEROKEE_C_STANDARD
+AM_PROG_AR
 AC_PROG_INSTALL
 AC_PROG_MAKE_SET
-AM_PROG_LIBTOOL
+AC_PROG_LN_S
+PKG_PROG_PKG_CONFIG
+LT_INIT(dlopen)
 
 AC_PATH_PROG(cherokeepath, cherokee)
-
-AC_FUNC_CLOSEDIR_VOID
-AC_FUNC_MALLOC
-AC_FUNC_REALLOC
-AC_FUNC_VPRINTF
 
 AC_C_CONST
 AC_C_BIGENDIAN
@@ -230,55 +271,44 @@ fi
 dnl
 dnl Check for headers
 dnl
-AC_HEADER_STDC
 AC_HEADER_DIRENT
-AC_HEADER_TIME
 AC_HEADER_SYS_WAIT
 
 AC_CHECK_HEADERS(endian.h machine/endian.h sys/machine.h sys/endian.h sys/isa_defs.h sys/utsname.h sys/poll.h poll.h )
 AC_CHECK_HEADERS(sys/socket.h sys/un.h netinet/in.h arpa/inet.h netinet/tcp.h sys/ioctl.h fcntl.h sys/ofcntl.h sys/time.h)
 AC_CHECK_HEADERS(sys/resource.h resource.h unistd.h syslog.h stdint.h inttypes.h error.h pwd.h sys/uio.h)
-AC_CHECK_HEADERS(pthread.h netdb.h stdarg.h sys/filio.h sys/varargs.h sys/select.h sys/mman.h sys/uio.h grp.h)
+AC_CHECK_HEADERS(pthread.h netdb.h stdarg.h sys/filio.h sys/varargs.h sys/select.h sys/mman.h grp.h)
 AC_CHECK_HEADERS(sched.h execinfo.h)
+AC_CHECK_HEADERS(fenv.h float.h libintl.h limits.h locale.h stddef.h stdlib.h string.h strings.h sys/param.h wchar.h wctype.h)
 
 AC_SYS_LARGEFILE
 
-AC_SIZE_T
+AC_CHECK_HEADER_STDBOOL
 AC_TYPE_UID_T
-AC_TYPE_MODE_T
+AC_TYPE_INT16_T
+AC_TYPE_INT32_T
 AC_TYPE_OFF_T
 AC_TYPE_SIZE_T
 AC_TYPE_PID_T
-AC_STRUCT_ST_RDEV
-AC_CHECK_TYPE(ino_t, unsigned)
-AC_CHECK_TYPE(loff_t, off_t)
-AC_CHECK_TYPE(offset_t, loff_t)
-AC_CHECK_TYPE(ssize_t, int)
-AC_CHECK_TYPE(wchar_t, unsigned short)
+AC_C_RESTRICT
+AC_TYPE_SSIZE_T
+AC_TYPE_UINT16_T
+AC_TYPE_UINT32_T
+AC_TYPE_UINT64_T
+AC_TYPE_UINT8_T
+AC_CHECK_TYPES([ino_t, loff_t, offset_t], [], [], [[#include <sys/types.h>]])
+AC_CHECK_TYPES([wchar_t], [], [], [[#include <stddef.h>]])
 
 AC_CHECK_SIZEOF(int)
 AC_CHECK_SIZEOF(long)
 AC_CHECK_SIZEOF(unsigned int)
 AC_CHECK_SIZEOF(unsigned long)
 AC_CHECK_SIZEOF(unsigned long long)
-AC_CHECK_SIZEOF(unsigned int)
 AC_CHECK_SIZEOF(off_t)
 AC_CHECK_SIZEOF(size_t)
 AC_CHECK_SIZEOF(time_t)
 
-AC_CACHE_CHECK([for long long],samba_cv_have_longlong,[
-AC_TRY_RUN([#include <stdio.h>
-main() { long long x = 1000000; x *= x; exit(((x/1000000) == 1000000)? 0: 1); }],
-samba_cv_have_longlong=yes,samba_cv_have_longlong=no,samba_cv_have_longlong=cross)])
-if test x"$samba_cv_have_longlong" = x"yes"; then
-    AC_DEFINE(HAVE_LONGLONG,1,[Whether the host supports long long'])
-fi
-
-AC_FUNC_MEMCMP
-AC_FUNC_MMAP
-AC_FUNC_FORK
-
-AC_CHECK_FUNCS(gmtime gmtime_r localtime localtime_r getrlimit getdtablesize readdir readdir_r flockfile funlockfile strnstr backtrace random srandom srandomdev)
+AC_CHECK_FUNCS(dup2 fork ftruncate getcwd gettimeofday inet_ntoa gmtime gmtime_r localtime localtime_r getrlimit getdtablesize malloc memset mkdir readdir readdir_r flockfile funlockfile backtrace munmap pathconf pread pstat_getdynamic realloc realpath rmdir strchr strcspn strdup strncasecmp strpbrk strrchr strspn strnstr strstr strtol strtoul random srandom srandomdev)
 
 FW_CHECK_PWD
 FW_CHECK_GRP
@@ -298,20 +328,11 @@ AH_BOTTOM([
 ])
 
 
-dnl Find socket()
-dnl Likely combinations:
-dnl		-lsocket [ -lnsl_s | -lnsl ]
-dnl		-linet
-AC_CHECK_LIB(ws2_32, main)
-AC_CHECK_LIB(advapi32, main)
-
-AC_CHECK_FUNC(socket, :, [
-	AC_CHECK_LIB(socket, main)
-	AC_CHECK_LIB(net, main)
-	AC_CHECK_LIB(nsl_s, main)
-	AC_CHECK_LIB(nsl, main)
-	AC_CHECK_LIB(inet, socket)
-	AC_CHECK_LIB(gen, main)
+dnl Find socket() and its libraries
+AC_SEARCH_LIBS([socket], [socket inet], [], [
+	AC_CHECK_LIB([nsl_s], [socket])
+	AC_CHECK_LIB([nsl], [socket])
+	AC_CHECK_LIB([gen], [socket])
 ])
 
 AC_SEARCH_LIBS(accept, socket)
@@ -331,7 +352,7 @@ dnl Epoll
 dnl
 AC_CHECK_HEADER(sys/epoll.h, have_epoll_include=yes, have_epoll_include=no)
 
-AC_ARG_ENABLE(epoll, AC_HELP_STRING([--disable-epoll],[Disable epoll() support]),
+AC_ARG_ENABLE(epoll, AS_HELP_STRING([--disable-epoll],[Disable epoll() support]),
 		    wants_epoll="$enableval", wants_epoll="yes")
 
 have_epoll=no
@@ -427,14 +448,12 @@ AC_CHECK_FUNCS(inet_pton inet_ntop inet_addr)
 AC_SEARCH_LIBS(gethostbyname, [socket nsl resolv])
 AC_CHECK_FUNCS(gethostbyname gethostbyname_r)
 
-AC_CHECK_HEADER(sys/utsname.h)
 AC_CHECK_FUNCS(gethostname uname)
 
 dnl
 dnl Check for inet_addr
 dnl
 AC_SEARCH_LIBS(inet_addr, xnet)
-AC_CHECK_FUNCS(inet_addr)
 
 dnl
 dnl TCP_CORK
@@ -445,8 +464,18 @@ HYDRA_TCP_NOPUSH
 dnl
 dnl Check for GNU getopt_long()
 dnl
-AC_CHECK_HEADERS(getopt.h)
-AC_CHECK_FUNC(getopt_long, have_getopt_long="yes")
+have_getopt_long=no
+AC_CHECK_HEADER([getopt.h], [
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <getopt.h>
+#include <stddef.h>]], [[
+      struct option opts[] = { { "help", no_argument, NULL, 'h' }, { NULL, 0, NULL, 0 } };
+      (void) getopt_long(0, NULL, "h", opts, NULL);
+      (void) getopt_long_only(0, NULL, "h", opts, NULL);
+  ]])], [have_getopt_long="yes"], [have_getopt_long="no"])
+])
+if test "x$have_getopt_long" = "xyes"; then
+  AC_DEFINE([HAVE_GETOPT_LONG], [1], [Define if the system provides getopt_long])
+fi
 AM_CONDITIONAL(HAVE_GETOPT_LONG, test "x$have_getopt_long" = "xyes")
 
 
@@ -455,7 +484,9 @@ dnl Pthread
 dnl
 with_pthread="yes"
 have_pthread="no"
-AC_ARG_ENABLE(pthread, AC_HELP_STRING([--disable-pthread],[Disable threading support]),
+PTHREAD_CFLAGS=""
+PTHREAD_LIBS=""
+AC_ARG_ENABLE(pthread, AS_HELP_STRING([--disable-pthread],[Disable threading support]),
 		    with_pthread="$enableval", with_pthread="yes")
 
 AM_CONDITIONAL(USE_PTHREAD, test "x$with_pthread" = "xyes")
@@ -510,9 +541,7 @@ then
 	AC_MSG_CHECKING([for pthread_rwlock_t support])
 
 	have_pthread_rwlock_t=yes
-	AC_TRY_COMPILE([#include <pthread.h>],
-			[pthread_rwlock_t rwlock; pthread_rwlock_init( &rwlock, NULL);],
-			compiled=yes, compiled=no)
+	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <pthread.h>]], [[pthread_rwlock_t rwlock; pthread_rwlock_init( &rwlock, NULL);]])],[compiled=yes],[compiled=no])
 
 	if test "$compiled" = "yes"; then
 	   	AC_MSG_RESULT([ok])
@@ -523,9 +552,7 @@ then
 		oldcflags2="$CFLAGS"
 		CFLAGS="$CFLAGS -D_XOPEN_SOURCE=500"
 
-		AC_TRY_COMPILE([#include <pthread.h>],
-			    [pthread_rwlock_t rwlock; pthread_rwlock_init( &rwlock, NULL);],
-			    compiled=yes, compiled=no)
+		AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <pthread.h>]], [[pthread_rwlock_t rwlock; pthread_rwlock_init( &rwlock, NULL);]])],[compiled=yes],[compiled=no])
 
 		if test "$compiled" = "yes"; then
 		    AC_MSG_RESULT([-D_XOPEN_SOURCE=500])
@@ -572,10 +599,10 @@ then
 	CFLAGS="$oldcflags"
 fi
 
+AC_SUBST(PTHREAD_CFLAGS)
+AC_SUBST(PTHREAD_LIBS)
 if test "$have_pthread" = "yes"; then
 	AC_DEFINE(HAVE_PTHREAD, 1, [Have pthread support])
-	AC_SUBST(PTHREAD_CFLAGS)
-	AC_SUBST(PTHREAD_LIBS)
 fi
 
 
@@ -601,7 +628,6 @@ AC_PREPROC_IFELSE([AC_LANG_SOURCE([
 #endif
 ])], [
     AC_DEFINE([HAVE_GLIBC], [1], [Define to 1 if you have glibc.])
-    AC_DEFINE([_GNU_SOURCE], [1], [Define to 1 if you have glibc.])
 ])
 
 dnl
@@ -612,7 +638,7 @@ dnl also just to be sure.
 dnl
 AC_MSG_CHECKING(whether va_list assignments need array notation)
 AC_CACHE_VAL(ac_cv_valistisarray,
-        [AC_TRY_RUN([#include <stdlib.h>
+        [AC_RUN_IFELSE([AC_LANG_SOURCE([[#include <stdlib.h>
 		     #include <stdarg.h>
 		     void foo(int i, ...) {
 			va_list ap1, ap2;
@@ -622,10 +648,7 @@ AC_CACHE_VAL(ac_cv_valistisarray,
 			va_end(ap1); va_end(ap2);
 		     }
 		     int main()
-		     { foo(0, 123); return(0); }],
-		    [ac_cv_valistisarray=false],
-		    [ac_cv_valistisarray=true],
-		    [ac_cv_valistisarray=false])])
+		     { foo(0, 123); return(0); }]])],[ac_cv_valistisarray=false],[ac_cv_valistisarray=true],[ac_cv_valistisarray=false])])
 
 if test "$ac_cv_valistisarray" = true ; then
 	AC_DEFINE(HAVE_VA_LIST_AS_ARRAY,,[va_list works copying an array])
@@ -642,11 +665,8 @@ dnl
 AC_STRUCT_TIMEZONE
 
 AC_MSG_CHECKING(for global timezone)
-AC_TRY_LINK([#include <time.h>],
-[int res; res = timezone / 60;],
-[AC_MSG_RESULT(yes)
-AC_DEFINE(HAVE_INT_TIMEZONE,, [Set to 1 if you have the global variable timezone])],
-AC_MSG_RESULT(no))
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <time.h>]], [[int res; res = timezone / 60;]])],[AC_MSG_RESULT(yes)
+AC_DEFINE(HAVE_INT_TIMEZONE,, [Set to 1 if you have the global variable timezone])],[AC_MSG_RESULT(no)])
 
 
 dnl
@@ -730,14 +750,13 @@ dnl
 dnl Check of off64_t
 dnl
 AC_CACHE_CHECK([for off64_t],samba_cv_HAVE_OFF64_T,[
-AC_TRY_RUN([
+AC_RUN_IFELSE([AC_LANG_SOURCE([[
 #if defined(HAVE_UNISTD_H)
 #include <unistd.h>
 #endif
 #include <stdio.h>
 #include <sys/stat.h>
-main() { struct stat64 st; off64_t s; if (sizeof(off_t) == sizeof(off64_t)) exit(1); exit((lstat64("/dev/null", &st)==0)?0:1); }],
-samba_cv_HAVE_OFF64_T=yes,samba_cv_HAVE_OFF64_T=no,samba_cv_HAVE_OFF64_T=cross)])
+main() { struct stat64 st; off64_t s; if (sizeof(off_t) == sizeof(off64_t)) exit(1); exit((lstat64("/dev/null", &st)==0)?0:1); }]])],[samba_cv_HAVE_OFF64_T=yes],[samba_cv_HAVE_OFF64_T=no],[samba_cv_HAVE_OFF64_T=cross])])
 if test x"$samba_cv_HAVE_OFF64_T" = x"yes"; then
     AC_DEFINE(HAVE_OFF64_T,1,[Whether off64_t is available])
 fi
@@ -763,17 +782,14 @@ dnl union semun
 dnl
 AC_MSG_CHECKING([for union semun])
 AC_CACHE_VAL(ac_cv_struct_semun, [
-   AC_TRY_COMPILE(
-	[
+   AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
 	   #include <sys/types.h>
 	   #include <sys/ipc.h>
 	   #include <sys/sem.h>;
-     ],[
+     ]], [[
 	   union semun semdat;
-	],
-	   ac_cv_struct_semun=yes,
-	   ac_cv_struct_semun=no
-     )
+	]])],[ac_cv_struct_semun=yes],[ac_cv_struct_semun=no
+     ])
 ])
 AC_MSG_RESULT($ac_cv_struct_semun)
 if test "$ac_cv_struct_semun" = "yes"; then
@@ -781,14 +797,47 @@ if test "$ac_cv_struct_semun" = "yes"; then
 fi
 
 
-# From etr_socket_nsl.m4
-ETR_SOCKET_NSL
-
 # From sendfile_samba.m4
 SENDFILE_CHECK
 
-# readdir_r()
-LIBWWW_READDIR_R_TYPE
+# readdir_r() signature
+AC_MSG_CHECKING([for readdir_r])
+if test -z "$ac_cv_readdir_args"; then
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/types.h>
+#include <dirent.h>
+    ]], [[
+    struct dirent dir, *dirp;
+    DIR *mydir;
+    dirp = readdir_r(mydir, &dir);
+    ]])],[ac_cv_readdir_args=2],[])
+fi
+if test -z "$ac_cv_readdir_args"; then
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/types.h>
+#include <dirent.h>
+    ]], [[
+        struct dirent dir, *dirp;
+        DIR *mydir;
+        int rc;
+        rc = readdir_r(mydir, &dir, &dirp);
+    ]])],[ac_cv_readdir_args=3],[])
+fi
+AC_ARG_ENABLE([readdir_r],
+              AS_HELP_STRING([--disable-readdir_r],[disable readdir_r usage]),
+              [want_readdir_r="$enableval"], [want_readdir_r="yes"])
+if test "x$want_readdir_r" != "xyes"; then
+    AC_MSG_RESULT(disabled)
+elif test -z "$ac_cv_readdir_args"; then
+    AC_MSG_RESULT(no)
+else
+    if test "$ac_cv_readdir_args" = 2; then
+        AC_DEFINE(HAVE_READDIR_R_2, 1, [readdir_r takes 2 arguments])
+    elif test "$ac_cv_readdir_args" = 3; then
+        AC_DEFINE(HAVE_READDIR_R_3, 1, [readdir_r takes 3 arguments])
+    fi
+    AC_MSG_RESULT([$ac_cv_readdir_args arguments])
+fi
 
 
 dnl
@@ -797,7 +846,7 @@ dnl I got this mostly from Apache's tests
 dnl
 
 AC_ARG_ENABLE(ipv6,
-  AC_HELP_STRING([--disable-ipv6], [Disable IPv6 support]),
+  AS_HELP_STRING([--disable-ipv6],[Disable IPv6 support]),
   [ if test "$enableval" = "no"; then
        disabled_ipv6=1
     fi ],
@@ -881,13 +930,9 @@ dnl
 dnl Look for socklen_t
 dnl
 AC_MSG_CHECKING([for socklen_t])
-AC_TRY_COMPILE(
- [#include <sys/types.h>
-  #include <sys/socket.h>],
- [socklen_t len = 42; return 0;],
- ac_cv_type_socklen_t=yes,
- ac_cv_type_socklen_t=no
-)
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <sys/types.h>
+  #include <sys/socket.h>]], [[socklen_t len = 42; return 0;]])],[ac_cv_type_socklen_t=yes],[ac_cv_type_socklen_t=no
+])
 
 if test $ac_cv_type_socklen_t != yes; then
   AC_DEFINE(socklen_t, int, [Substitute for socklen_t])
@@ -900,44 +945,59 @@ dnl
 dnl Check of __func__ and co..
 dnl
 AC_MSG_CHECKING([whether our compiler supports __func__])
-AC_TRY_COMPILE([],
- [const char *cp = __func__;],
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[const char *cp = __func__;]],
  AC_MSG_RESULT([yes]),
  AC_MSG_RESULT([no])
  AC_MSG_CHECKING([whether our compiler supports __FUNCTION__])
- AC_TRY_COMPILE([],
-   [const char *cp = __FUNCTION__;],
-   AC_MSG_RESULT([yes])
+ AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[const char *cp = __FUNCTION__;]])],[AC_MSG_RESULT(yes)
    AC_DEFINE(__func__, __FUNCTION__,
-         [Define to appropriate substitue if compiler doesnt have __func__]),
-   AC_MSG_RESULT([no])
+         Define to appropriate substitue if compiler doesnt have __func__)],[AC_MSG_RESULT(no)
    AC_DEFINE(__func__, __FILE__,
-         [Define to appropriate substitue if compiler doesnt have __func__])))
+         Define to appropriate substitue if compiler doesnt have __func__)]))])
 
 
 dnl
 dnl Temporal directory
 dnl
-AC_ARG_ENABLE(tmpdir, AC_HELP_STRING([--enable-tmpdir=DIR],[default directory for temporary files]))
+tmpdir=""
+AC_ARG_WITH([tmpdir], AS_HELP_STRING([--with-tmpdir=DIR],[default directory for temporary files]),
+            [with_tmpdir="$withval"], [with_tmpdir=""])
+AC_ARG_ENABLE([tmpdir], AS_HELP_STRING([--enable-tmpdir=DIR],[deprecated alias for --with-tmpdir=DIR]),
+              [enable_tmpdir="$enableval"], [enable_tmpdir=""])
 
-AC_MSG_CHECKING(directory to use for temporary files)
+if test -n "$with_tmpdir"; then
+  case "$with_tmpdir" in
+    no) AC_MSG_ERROR([--with-tmpdir=no is not supported; pass an existing directory or omit the option]) ;;
+    yes) AC_MSG_ERROR([--with-tmpdir requires a directory argument]) ;;
+    *) tmpdir="$with_tmpdir" ;;
+  esac
+fi
 if test -n "$enable_tmpdir"; then
-        tmpdir="$enable_tmpdir"
-elif test -n "$TMPDIR"; then
-        tmpdir="$TMPDIR"
-elif test -n "$TMP"; then
-        tmpdir="$TMP"
-elif test -n "$TEMP"; then
-        tmpdir="$TEMP"
-elif test -d "c:/"; then
-        tmpdir="c:/"
-else
-        tmpdir="/tmp"
+  AC_MSG_WARN([--enable-tmpdir is deprecated; use --with-tmpdir=DIR])
+  case "$enable_tmpdir" in
+    no) AC_MSG_ERROR([--enable-tmpdir=no is not supported; pass an existing directory or omit the option]) ;;
+    yes) AC_MSG_ERROR([--enable-tmpdir requires a directory argument; use --with-tmpdir=DIR]) ;;
+    *) if test -z "$tmpdir"; then tmpdir="$enable_tmpdir"; else AC_MSG_ERROR([specify either --with-tmpdir or --enable-tmpdir, not both]) ; fi ;;
+  esac
 fi
 
-dnl No temp dir
-if ! test -d $tmpdir ; then
-   AC_MSG_ERROR($tmpdir does not exist)
+AC_MSG_CHECKING([directory to use for temporary files])
+if test -z "$tmpdir"; then
+  if test -n "$TMPDIR"; then
+    tmpdir="$TMPDIR"
+  elif test -n "$TMP"; then
+    tmpdir="$TMP"
+  elif test -n "$TEMP"; then
+    tmpdir="$TEMP"
+  elif test -d "c:/"; then
+    tmpdir="c:/"
+  else
+    tmpdir="/tmp"
+  fi
+fi
+
+if test ! -d "$tmpdir"; then
+  AC_MSG_ERROR([temporary directory '$tmpdir' does not exist])
 fi
 
 dnl Handle MacOS X messy tmp dirs
@@ -946,55 +1006,113 @@ case "$tmpdir" in
      tmpdir='/tmp'
 	;;
 esac
+if test ! -d "$tmpdir"; then
+  AC_MSG_ERROR([temporary directory '$tmpdir' does not exist])
+fi
 
-AC_MSG_RESULT($tmpdir)
-AC_DEFINE_UNQUOTED(TMPDIR, "$tmpdir", [Temporal directory])
+AC_MSG_RESULT([$tmpdir])
+tmpdir_escaped=$(printf '%s' "$tmpdir" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+AC_DEFINE_UNQUOTED(TMPDIR, ["$tmpdir_escaped"], [Temporal directory])
 
 
 dnl
 dnl Check for pcre library
 dnl
 have_pcre="built-in"
+PCRE_CFLAGS=""
+PCRE_LIBS=""
 
 AC_ARG_ENABLE(internal_pcre,
-		    AC_HELP_STRING([--enable-internal-pcre],[Enable internal PCRE]),
+		    AS_HELP_STRING([--enable-internal-pcre],[Enable internal PCRE]),
 		    use_internal_pcre="$enableval", use_internal_pcre="no")
 
 if test "x$use_internal_pcre" != "xyes"; then
-  AC_CHECK_LIB(pcre, pcre_compile, have_pcre_lib=yes, have_pcre_lib=no)
-  AC_CHECK_HEADER(pcre.h, have_pcre_include=yes, have_pcre_include=no)
-  if test "$have_pcre_lib $have_pcre_include" = "yes yes"; then
-     have_pcre="yes"
+  AC_MSG_CHECKING([for system PCRE])
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  pcre_ok=no
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <pcre.h>]], [[
+      const char *err;
+      int off;
+      void *re = (void *) pcre_compile("a", 0, &err, &off, NULL);
+      (void) re;
+  ]])], [pcre_ok=yes], [])
+  if test "$pcre_ok" != "yes"; then
+    LIBS="$saved_LIBS -lpcre"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <pcre.h>]], [[
+        const char *err;
+        int off;
+        void *re = (void *) pcre_compile("a", 0, &err, &off, NULL);
+        (void) re;
+    ]])], [pcre_ok=yes], [])
+    if test "$pcre_ok" = "yes"; then
+      PCRE_LIBS="-lpcre"
+    fi
   fi
+  CPPFLAGS="$saved_CPPFLAGS"
+  LIBS="$saved_LIBS"
+  if test "$pcre_ok" = "yes"; then
+    have_pcre="yes"
+    AC_MSG_RESULT([yes])
+  else
+    AC_MSG_RESULT([no])
+    AC_MSG_WARN([System PCRE not found; falling back to bundled PCRE])
+  fi
+else
+  AC_MSG_NOTICE([Using bundled PCRE (--enable-internal-pcre)])
 fi
 
+AC_SUBST(PCRE_CFLAGS)
+AC_SUBST(PCRE_LIBS)
 AM_CONDITIONAL(USE_INTERNAL_PCRE, test "x$have_pcre" = "xbuilt-in")
 
 dnl
 dnl PAM
 dnl
-AC_ARG_ENABLE(pam, AC_HELP_STRING([--disable-pam],[Disable PAM support]), use_pam="$enableval", use_pam="yes")
-if test "x$use_pam" = "xyes"; then
-     AC_CHECK_LIB(pam, pam_start, have_pam_lib=yes, have_pam_lib=no)
-     AC_CHECK_LIB(pam, _pam_dispatch, have_pam_dispatch=yes, have_pam_dispatch=no)
-     AC_CHECK_HEADER(security/pam_modules.h, have_pam_include=yes, have_pam_include=no, [[
-#ifdef HAVE_SECURITY_PAM_MODULES_H
-# include <security/pam_modules.h>
-#endif
-	]])
-     AC_CHECK_HEADERS(security/_pam_macros.h security/pam_appl.h)
+PAM_CFLAGS=""
+PAM_LIBS=""
+pam_explicit="no"
+AC_ARG_ENABLE(pam, AS_HELP_STRING([--disable-pam],[Disable PAM support]),
+              [use_pam="$enableval"; pam_explicit="yes"], [use_pam="auto"])
+
+have_pam="no"
+if test "x$use_pam" != "xno"; then
+  saved_CPPFLAGS="$CPPFLAGS"
+  CPPFLAGS="$CPPFLAGS $PAM_CFLAGS"
+  AC_MSG_CHECKING([for PAM support])
+  for pam_lib in "" "-lpam"; do
+    saved_LIBS="$LIBS"
+    LIBS="$LIBS $pam_lib"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <security/pam_appl.h>]], [[
+        pam_handle_t *h = NULL;
+        struct pam_conv c;
+        (void) pam_start("cherokee", "u", &c, &h);
+    ]])], [have_pam="yes"; PAM_LIBS="$pam_lib"; LIBS="$saved_LIBS"; break], [LIBS="$saved_LIBS"])
+  done
+  AC_MSG_RESULT([$have_pam])
+  CPPFLAGS="$saved_CPPFLAGS"
+  if test "x$have_pam" != "xyes"; then
+    if test "x$pam_explicit" = "xyes" && test "x$use_pam" = "xyes"; then
+      AC_MSG_ERROR([PAM was requested but the PAM headers or library were not found])
+    fi
+  fi
+  if test "x$have_pam" = "xyes"; then
+    saved_LIBS="$LIBS"
+    LIBS="$LIBS $PAM_LIBS"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <security/pam_appl.h>
+        extern int _pam_dispatch (pam_handle_t *, int, int);]], [[
+        _pam_dispatch(NULL, 0, 1);
+    ]])], [have_pam_dispatch=yes], [have_pam_dispatch=no])
+    LIBS="$saved_LIBS"
+    if test "x$have_pam_dispatch" = "xyes"; then
+      AC_DEFINE(HAVE_PAM_DISPATCH, 1, [Have _pam_dispatch function])
+    fi
+  fi
 fi
 
-if test "$use_pam $have_pam_lib $have_pam_include" = "yes yes yes"; then
-   have_pam="yes"
-else
-   have_pam="no"
-fi
+AC_SUBST(PAM_CFLAGS)
+AC_SUBST(PAM_LIBS)
 AM_CONDITIONAL(HAVE_PAM, test "x$have_pam" = "xyes")
-
-if test "$have_pam_dispatch" = "yes"; then
-	AC_DEFINE(HAVE_PAM_DISPATCH, 1, [Have _pam_dispatch function])
-fi
 
 dnl
 dnl crypt()
@@ -1037,24 +1155,11 @@ if test "$use_crypt_r" = "yes"; then
    crypt_r_style=none
 
    # pthread.h is needed on AIX
-   AC_TRY_COMPILE([#include <pthread.h>
-                   #include <crypt.h>],
-   			   [CRYPTD buffer;],
-			   crypt_r_style=cryptd)
+   AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <pthread.h>
+                   #include <crypt.h>]], [[CRYPTD buffer;]])],[crypt_r_style=cryptd],[])
 
    if test "$crypt_r_style" = "none"; then
-      AC_TRY_COMPILE([#include <crypt.h>],
-				 [struct crypt_data buffer;],
-				 crypt_r_style=struct_crypt_data)
-   fi
-
-   if test "$crypt_r_style" = "none"; then
-      AC_TRY_COMPILE([#define _GNU_SOURCE
-	 			  #include <crypt.h>],
-				 [struct crypt_data buffer;],
-				 [crypt_r_style=struct_crypt_data
-			       CRYPT_CFLAGS="-D_GNU_SOURCE"
-				  AC_SUBST(CRYPT_CFLAGS)])
+      AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <crypt.h>]], [[struct crypt_data buffer;]])],[crypt_r_style=struct_crypt_data],[])
    fi
 
    AC_MSG_RESULT([$crypt_r_style])
@@ -1079,91 +1184,202 @@ dnl
 dnl OpenSSL
 dnl
 AC_ARG_WITH(libssl,
-    AC_HELP_STRING([--with-libssl@<:@=DIR@:>@],[Include libssl/OpenSSL support (default yes)]),
-    [WITH_OPENSSL=$withval],[WITH_OPENSSL=yes])
+    AS_HELP_STRING([--with-libssl@<:@=DIR@:>@],[Include libssl/OpenSSL support (default auto)]),
+    [WITH_OPENSSL=$withval],[WITH_OPENSSL=auto])
 
+LIBSSL_CFLAGS=""
+LIBSSL_LIBS=""
 have_openssl=no
+have_openssl_headers=no
+have_openssl_libs=no
+TLS_LIBRESSL="False"
+TLS_OPENSSL_3="False"
 
 if test "$WITH_OPENSSL" != "no"; then
-    if test "$WITH_OPENSSL" != "yes"; then
-        LIBSSL_CFLAGS="-I$WITH_OPENSSL/include"
-        LIBSSL_LIBS="-L$WITH_OPENSSL/lib"
+    case "$WITH_OPENSSL" in
+        auto)
+            ;;
+        yes)
+            ;;
+        *)
+            if test ! -d "$WITH_OPENSSL"; then
+                AC_MSG_ERROR([--with-libssl: '$WITH_OPENSSL' is not a directory])
+            fi
+            LIBSSL_CFLAGS="-I$WITH_OPENSSL/include"
+            LIBSSL_LIBS="-L$WITH_OPENSSL/lib"
+            ;;
+    esac
+
+    if test "$WITH_OPENSSL" = "auto" && test -n "$PKG_CONFIG" && \
+       $PKG_CONFIG --exists openssl 2>/dev/null; then
+        LIBSSL_CFLAGS=`$PKG_CONFIG --cflags openssl 2>/dev/null`
+        LIBSSL_LIBS=`$PKG_CONFIG --libs openssl 2>/dev/null`
     fi
 
-    AC_CHECK_LIB(crypto, BN_init)
-    AC_CHECK_HEADERS([openssl/engine.h])
-    AC_CHECK_LIB(ssl, SSL_accept, [have_openssl=yes], [have_openssl=no], $LIBSSL_LIBS)
+    openssl_probe_libs="$LIBSSL_LIBS"
+    case " $openssl_probe_libs " in
+        *" -lssl "*) ;;
+        *) openssl_probe_libs="$openssl_probe_libs -lssl" ;;
+    esac
+    case " $openssl_probe_libs " in
+        *" -lcrypto "*) ;;
+        *) openssl_probe_libs="$openssl_probe_libs -lcrypto" ;;
+    esac
+
+    saved_CPPFLAGS="$CPPFLAGS"
+    saved_LDFLAGS="$LDFLAGS"
+    saved_LIBS="$LIBS"
+    CPPFLAGS="$CPPFLAGS $LIBSSL_CFLAGS"
+    LIBS="$LIBS $openssl_probe_libs"
+
+    have_openssl_headers=yes
+    for openssl_header in openssl/ssl.h openssl/opensslv.h openssl/err.h; do
+        AC_CHECK_HEADER([$openssl_header], [], [have_openssl_headers=no])
+    done
+
+    if test "$have_openssl_headers" = "yes"; then
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <openssl/ssl.h>
+#include <openssl/err.h>]], [[
+            void *volatile p1 = (void *) &SSL_accept;
+            void *volatile p2 = (void *) &CRYPTO_malloc;
+            (void) p1;
+            (void) p2;
+        ]])], [have_openssl_libs=yes], [have_openssl_libs=no])
+    fi
+
+    if test "$have_openssl_headers" = "yes" && test "$have_openssl_libs" = "yes"; then
+        AC_MSG_CHECKING([whether OpenSSL is 1.0.1 or newer])
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <openssl/opensslv.h>]], [[
+#if !defined(LIBRESSL_VERSION_NUMBER) && OPENSSL_VERSION_NUMBER < 0x10001000L
+#error OpenSSL 1.0.1 or newer is required
+#endif
+        ]])], [openssl_version_ok=yes], [openssl_version_ok=no])
+        AC_MSG_RESULT([$openssl_version_ok])
+        if test "$openssl_version_ok" = "yes"; then
+            have_openssl=yes
+            AC_MSG_CHECKING([whether libssl is LibreSSL])
+            AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <openssl/opensslv.h>]], [[
+#ifndef LIBRESSL_VERSION_NUMBER
+#error not LibreSSL
+#endif
+            ]])], [TLS_LIBRESSL="True"])
+            AC_MSG_RESULT([$TLS_LIBRESSL])
+            AC_MSG_CHECKING([whether libssl is OpenSSL 3.0 or newer])
+            AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <openssl/opensslv.h>]], [[
+#if defined(LIBRESSL_VERSION_NUMBER) || OPENSSL_VERSION_NUMBER < 0x30000000L
+#error not OpenSSL 3.0 or newer
+#endif
+            ]])], [TLS_OPENSSL_3="True"])
+            AC_MSG_RESULT([$TLS_OPENSSL_3])
+        fi
+    fi
+
+    CPPFLAGS="$saved_CPPFLAGS"
+    LDFLAGS="$saved_LDFLAGS"
+    LIBS="$saved_LIBS"
 
     if test "$have_openssl" = "yes"; then
-        LIBSSL_LIBS="$LIBSSL_LIBS -lssl"
-
-	   AC_SUBST(LIBSSL_LIBS)
-	   AC_SUBST(LIBSSL_CFLAGS)
-
-	   AC_DEFINE(HAVE_OPENSSL, 1, [Have OpenSSL library])
-	   AC_PATH_PROG([OPENSSL_BIN], [openssl])
-	   AC_SUBST(OPENSSL_BIN)
+        LIBSSL_LIBS="$openssl_probe_libs"
+        AC_DEFINE(HAVE_OPENSSL, 1, [Have OpenSSL library])
+    else
+        LIBSSL_CFLAGS=""
+        LIBSSL_LIBS=""
     fi
 fi
+AC_SUBST(LIBSSL_LIBS)
+AC_SUBST(LIBSSL_CFLAGS)
+AC_SUBST(TLS_LIBRESSL)
+AC_SUBST(TLS_OPENSSL_3)
+AC_PATH_PROG([OPENSSL_BIN], [openssl], [])
+AC_SUBST(OPENSSL_BIN)
+AM_CONDITIONAL(HAVE_OPENSSL_BIN, test -n "$OPENSSL_BIN")
+
 AC_MSG_CHECKING(for libssl)
 AC_MSG_RESULT([$have_openssl])
+
+if test "$have_openssl" = "no" && test "$WITH_OPENSSL" != "no"; then
+    if test "$WITH_OPENSSL" = "auto"; then
+        AC_MSG_WARN([OpenSSL not found; building without TLS support])
+    else
+        AC_MSG_ERROR([OpenSSL was requested but the required headers or libraries were not found])
+    fi
+fi
 
 AM_CONDITIONAL(USE_OPENSSL, test "x$have_openssl" = "xyes")
 
 
 dnl
-dnl Native Language Support
-dnl
-AM_PO_SUBDIRS
-
-if test "x$USE_NLS" = "xyes"; then
-   AC_CHECK_PROG(HAVE_MSGFMT, msgfmt,yes,no)
-
-   if test "x$HAVE_MSGFMT" = "xno"; then
-      AC_MSG_ERROR([msgfmt not found. You need to install the 'gettext' package, or pass --enable-nls=no to configure.])
-   fi
-fi
-
-AM_CONDITIONAL(NLS_ENABLED, test "x$USE_NLS" = "xyes")
-AC_CONFIG_FILES([po/admin/Makefile.in])
-
-dnl
 dnl LDAP
 dnl
+LDAP_CFLAGS=""
+LDAP_LIBS=""
+have_ldap="no"
+ldap_explicit="no"
+ldap_path=""
 AC_ARG_WITH([ldap],
-        AC_HELP_STRING([--with-ldap=@<:@ARG@:>@],
-            [use OpenLDAP development library @<:@default=yes@:>@, optionally specify path to dev libs]
-        ),
+        AS_HELP_STRING([--with-ldap@<:@=ARG@:>@],[use OpenLDAP development library @<:@default=auto@:>@, optionally specify path to dev libs]),
         [
+        ldap_explicit="yes"
         if test "$withval" = "no"; then
             want_ldap="no"
         elif test "$withval" = "yes"; then
             want_ldap="yes"
         else
             want_ldap="yes"
-            LDAP_CONFIG="$withval"
+            ldap_path="$withval"
         fi
         ],
-        [want_ldap="yes"]
+        [want_ldap="auto"]
 )
 
-if test "$want_ldap" = "yes"; then
-       AC_CHECK_LIB(ldap, ldap_init, have_ldap_lib=yes, have_ldap_lib=no)
-       AC_CHECK_HEADER(ldap.h, have_ldap_include=yes, have_ldap_include=no)
-
-	  AC_CHECK_LIB(ldap, ldap_start_tls_s, [
-		AC_DEFINE(LDAP_HAVE_START_TLS_S,, Define if you have ldap_start_tls_s)
-  	  ])
-
-       if test "$have_ldap_lib $have_ldap_include" = "yes yes"; then
-          have_ldap="yes"
-       else
-          have_ldap="no"
-       fi
-else
-       have_ldap="no"
+if test "x$want_ldap" != "xno"; then
+  if test -n "$ldap_path"; then
+    if test ! -d "$ldap_path"; then
+      AC_MSG_ERROR([--with-ldap: '$ldap_path' is not a directory])
+    fi
+    LDAP_CFLAGS="-I$ldap_path/include"
+    LDAP_LIBS="-L$ldap_path/lib"
+  fi
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  CPPFLAGS="$CPPFLAGS $LDAP_CFLAGS"
+  AC_MSG_CHECKING([for LDAP support])
+  LIBS="$saved_LIBS $LDAP_LIBS -lldap"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#define LDAP_DEPRECATED 1
+#include <ldap.h>]], [[
+      LDAP *ld = ldap_init("localhost", LDAP_PORT);
+      (void) ld;
+  ]])], [have_ldap="yes"; ldap_link_libs="-lldap"], [])
+  if test "x$have_ldap" != "xyes"; then
+    LIBS="$saved_LIBS $LDAP_LIBS -lldap -llber"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#define LDAP_DEPRECATED 1
+#include <ldap.h>]], [[
+        LDAP *ld = ldap_init("localhost", LDAP_PORT);
+        (void) ld;
+    ]])], [have_ldap="yes"; ldap_link_libs="-lldap -llber"], [])
+  fi
+  LIBS="$saved_LIBS"
+  AC_MSG_RESULT([$have_ldap])
+  if test "x$have_ldap" = "xyes"; then
+    LDAP_LIBS="$LDAP_LIBS $ldap_link_libs"
+    LIBS="$saved_LIBS $LDAP_LIBS"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#define LDAP_DEPRECATED 1
+#include <ldap.h>]], [[
+        (void) ldap_start_tls_s(NULL, NULL, NULL);
+    ]])], [AC_DEFINE(LDAP_HAVE_START_TLS_S, 1, [Define if you have ldap_start_tls_s])], [])
+    LIBS="$saved_LIBS"
+  else
+    if test "x$ldap_explicit" = "xyes"; then
+      AC_MSG_ERROR([LDAP was requested but the LDAP headers or library were not found])
+    else
+      AC_MSG_WARN([LDAP library not found; disabling LDAP validator])
+    fi
+  fi
+  CPPFLAGS="$saved_CPPFLAGS"
 fi
 
+AC_SUBST(LDAP_CFLAGS)
+AC_SUBST(LDAP_LIBS)
 AM_CONDITIONAL(HAVE_LDAP, test "x$have_ldap" = "xyes")
 
 
@@ -1177,84 +1393,177 @@ AX_LIB_MYSQL(5.0.0)
 dnl
 dnl GeoIP library
 dnl
+GEOIP_CFLAGS=""
+GEOIP_LIBS=""
+have_geoip="no"
+geoip_explicit="no"
+geoip_path=""
 AC_ARG_WITH([geoip],
-        AC_HELP_STRING([--with-geoip=@<:@ARG@:>@],
-            [use the GeoIP library @<:@default=yes@:>@, optionally specify path to dev libs]
-        ),
+        AS_HELP_STRING([--with-geoip@<:@=ARG@:>@],[use the GeoIP library @<:@default=auto@:>@, optionally specify path to dev libs]),
         [
+        geoip_explicit="yes"
         if test "$withval" = "no"; then
             want_geoip="no"
         elif test "$withval" = "yes"; then
             want_geoip="yes"
         else
             want_geoip="yes"
-		  CPPFLAGS="${CPPFLAGS} -I${withval}/include"
-		  LDFLAGS="-L${withval}/lib ${LDFLAGS}"
+            geoip_path="$withval"
         fi
         ],
-        [want_geoip="yes"]
+        [want_geoip="auto"]
 )
 
-if test "x$want_geoip" = "xyes"; then
-   AC_CHECK_LIB(GeoIP, GeoIP_new, have_geoip_lib=yes, have_geoip_lib=no)
-   AC_CHECK_HEADERS(GeoIP.h, have_geoip_include=yes, have_geoip_include=no)
+if test "x$want_geoip" != "xno"; then
+  if test -n "$geoip_path"; then
+    if test ! -d "$geoip_path"; then
+      AC_MSG_ERROR([--with-geoip: '$geoip_path' is not a directory])
+    fi
+    GEOIP_CFLAGS="-I$geoip_path/include"
+    GEOIP_LIBS="-L$geoip_path/lib"
+  fi
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  CPPFLAGS="$CPPFLAGS $GEOIP_CFLAGS"
+  LIBS="$LIBS $GEOIP_LIBS -lGeoIP"
+  AC_MSG_CHECKING([for GeoIP library])
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <GeoIP.h>]], [[
+      GeoIP *gi = GeoIP_new(0);
+      if (gi != NULL) {
+          GeoIP_delete(gi);
+      }
+  ]])], [have_geoip="yes"], [have_geoip="no"])
+  AC_MSG_RESULT([$have_geoip])
+  CPPFLAGS="$saved_CPPFLAGS"
+  LIBS="$saved_LIBS"
+  if test "x$have_geoip" = "xyes"; then
+    GEOIP_LIBS="$GEOIP_LIBS -lGeoIP"
+    AC_DEFINE(HAVE_GEOIP, 1, [Have GeoIP library])
+  else
+    if test "x$geoip_explicit" = "xyes"; then
+      AC_MSG_ERROR([GeoIP was requested but the GeoIP headers or library were not found])
+    else
+      AC_MSG_WARN([GeoIP library not found; disabling GeoIP rule])
+    fi
+  fi
 fi
 
-have_geoip="no"
-if test "$have_geoip_lib $have_geoip_include" = "yes yes"; then
-   have_geoip="yes"
-fi
-
+AC_SUBST(GEOIP_CFLAGS)
+AC_SUBST(GEOIP_LIBS)
 AM_CONDITIONAL(HAVE_GEOIP, test "x$have_geoip" = "xyes")
 
 
 dnl
-dnl FFMpeg library
+dnl FFMpeg library (streaming handler needs FFmpeg 5.1 or newer:
+dnl libavformat >= 59.27, libavcodec >= 59.37, libavutil >= 57.28)
 dnl
+FFMPEG_CFLAGS=""
+FFMPEG_LIBS=""
+FFMPEG_VERSION=""
+have_ffmpeg="no"
+ffmpeg_explicit="no"
+ffmpeg_path=""
+ffmpeg_pkgs="no"
+ffmpeg_too_old="no"
 AC_ARG_WITH([ffmpeg],
-        AC_HELP_STRING([--with-ffmpeg=@<:@ARG@:>@],
-            [use the FFMpeg library @<:@default=yes@:>@, optionally specify path to dev libs]
-        ),
+        AS_HELP_STRING([--with-ffmpeg@<:@=ARG@:>@],[use FFmpeg 5.1 or newer for the streaming handler @<:@default=auto@:>@, optionally specify path to dev libs]),
         [
+        ffmpeg_explicit="yes"
         if test "$withval" = "no"; then
             want_ffmpeg="no"
         elif test "$withval" = "yes"; then
             want_ffmpeg="yes"
         else
             want_ffmpeg="yes"
-            FFMPEG_CONFIG="$withval"
+            ffmpeg_path="$withval"
         fi
         ],
-        [want_ffmpeg="yes"]
+        [want_ffmpeg="auto"]
 )
 
-if test "x$want_ffmpeg" = "xyes"; then
-   AC_CHECK_LIB([avformat], [main], [
-	 FFMPEG_LIBS="-lavformat -lavcodec -lavutil"
-   	 have_ffmpeg_lib=yes
-   ],[have_ffmpeg_lib=no])
+if test "x$want_ffmpeg" != "xno"; then
+  if test -n "$ffmpeg_path"; then
+    if test ! -d "$ffmpeg_path"; then
+      AC_MSG_ERROR([--with-ffmpeg: '$ffmpeg_path' is not a directory])
+    fi
+    FFMPEG_CFLAGS="-I$ffmpeg_path/include"
+    FFMPEG_LIBS="-L$ffmpeg_path/lib"
+  elif test -n "$PKG_CONFIG" && \
+       $PKG_CONFIG --exists libavformat libavcodec libavutil 2>/dev/null; then
+    if $PKG_CONFIG --exists 'libavformat >= 59.27' 'libavcodec >= 59.37' 'libavutil >= 57.28' 2>/dev/null; then
+      FFMPEG_CFLAGS=`$PKG_CONFIG --cflags libavformat libavcodec libavutil 2>/dev/null`
+      FFMPEG_LIBS=`$PKG_CONFIG --libs libavformat libavcodec libavutil 2>/dev/null`
+      FFMPEG_VERSION=`$PKG_CONFIG --modversion libavformat libavcodec libavutil 2>/dev/null | tr '\n' ' ' | sed 's/ *$//'`
+      ffmpeg_pkgs="yes"
+    else
+      ffmpeg_too_old="yes"
+    fi
+  fi
+  if test "x$ffmpeg_too_old" != "xyes" && test "x$ffmpeg_pkgs" != "xyes"; then
+    FFMPEG_LIBS="$FFMPEG_LIBS -lavformat -lavcodec -lavutil"
+  fi
 
-   AC_CHECK_LIB([bz2], [BZ2_bzdopen], [
-	 FFMPEG_LIBS="$FFMPEG_LIBS -lbz2"
-   ])
-
-   AC_CHECK_LIB([m], [cos], [
-	 FFMPEG_LIBS="$FFMPEG_LIBS -lm"
-   ])
-
-   AC_CHECK_HEADERS([libavformat/avformat.h], [
-      have_ffmpeg_include=yes
-   ],[have_ffmpeg_include=no])
+  if test "x$ffmpeg_too_old" != "xyes"; then
+    saved_CPPFLAGS="$CPPFLAGS"
+    saved_LIBS="$LIBS"
+    CPPFLAGS="$CPPFLAGS $FFMPEG_CFLAGS"
+    LIBS="$LIBS $FFMPEG_LIBS"
+    AC_MSG_CHECKING([for FFmpeg 5.1 API (libavformat >= 59.27, libavcodec >= 59.37, libavutil >= 57.28)])
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+        #include <libavformat/avformat.h>
+        #include <libavcodec/avcodec.h>
+        #include <libavutil/avutil.h>
+        #if LIBAVFORMAT_VERSION_MAJOR < 59 || (LIBAVFORMAT_VERSION_MAJOR == 59 && LIBAVFORMAT_VERSION_MINOR < 27)
+        #error libavformat is older than 59.27
+        #endif
+        #if LIBAVCODEC_VERSION_MAJOR < 59 || (LIBAVCODEC_VERSION_MAJOR == 59 && LIBAVCODEC_VERSION_MINOR < 37)
+        #error libavcodec is older than 59.37
+        #endif
+        #if LIBAVUTIL_VERSION_MAJOR < 57 || (LIBAVUTIL_VERSION_MAJOR == 57 && LIBAVUTIL_VERSION_MINOR < 28)
+        #error libavutil is older than 57.28
+        #endif
+    ]], [[
+        AVFormatContext *ctx = NULL;
+        AVPacket *pkt = av_packet_alloc();
+        avformat_open_input(&ctx, "", NULL, NULL);
+        avformat_find_stream_info(ctx, NULL);
+        avformat_seek_file(ctx, -1, INT64_MIN, 0, 0, AVSEEK_FLAG_BACKWARD);
+        av_seek_frame(ctx, -1, 0, AVSEEK_FLAG_BACKWARD);
+        avformat_flush(ctx);
+        if (pkt) av_packet_unref(pkt);
+        av_packet_free(&pkt);
+        avformat_close_input(&ctx);
+    ]])], [have_ffmpeg="yes"], [have_ffmpeg="no"])
+    AC_MSG_RESULT([$have_ffmpeg])
+    CPPFLAGS="$saved_CPPFLAGS"
+    LIBS="$saved_LIBS"
+  fi
+  if test "x$have_ffmpeg" = "xyes"; then
+    :
+  else
+    FFMPEG_CFLAGS=""
+    FFMPEG_LIBS=""
+    FFMPEG_VERSION=""
+    if test "x$ffmpeg_explicit" = "xyes"; then
+      AC_MSG_ERROR([FFmpeg 5.1 or newer was requested but the required libraries were not found or are too old (need libavformat >= 59.27, libavcodec >= 59.37, libavutil >= 57.28)])
+    else
+      AC_MSG_WARN([FFmpeg 5.1 or newer (libavformat >= 59.27, libavcodec >= 59.37, libavutil >= 57.28) not found; disabling streaming handler])
+    fi
+  fi
 fi
 
-have_ffmpeg="no"
-if test "$have_ffmpeg_lib $have_ffmpeg_include" = "yes yes"; then
-   have_ffmpeg="yes"
-   AC_SUBST(FFMPEG_LIBS)
-   AC_SUBST(FFMPEG_CFLAGS)
-   AC_DEFINE([USE_FFMPEG], 1, [Whether to use FFMpeg])
+if test "x$have_ffmpeg" = "xyes"; then
+  if test -n "$FFMPEG_VERSION"; then
+    ffmpeg_summary="yes ($FFMPEG_VERSION)"
+  else
+    ffmpeg_summary="yes"
+  fi
+else
+  ffmpeg_summary="no"
 fi
 
+AC_SUBST(FFMPEG_CFLAGS)
+AC_SUBST(FFMPEG_LIBS)
 AM_CONDITIONAL(HAVE_FFMPEG, test "x$have_ffmpeg" = "xyes")
 
 
@@ -1262,9 +1571,8 @@ dnl
 dnl ZMQ
 dnl
 AC_ARG_WITH([zmq],
-		AC_HELP_STRING([--with-zmq=@<:@ARG@:>@],
-			[use the ZMQ library @<:@default=yes@:>@, optionally specify path to dev libs]
-		),
+		AS_HELP_STRING([--with-zmq=@<:@ARG@:>@],[use the ZMQ library @<:@default=yes@:>@, optionally specify path to dev libs
+		]),
 		[
 		if test "$withval" = "no"; then
 			want_zmq="no"
@@ -1303,63 +1611,421 @@ AM_CONDITIONAL(HAVE_ZMQ, test "x$have_zmq" = "xyes")
 dnl
 dnl libxml2
 dnl
-AM_PATH_XML2(2.4.0)
+PKG_CHECK_MODULES([XML], [libxml-2.0 >= 2.6.0])
+AC_SUBST([XML_CPPFLAGS], [$XML_CFLAGS])
 
-have_libxml2="no"
-if test "x$XML2_CONFIG" != "x"; then
+PKG_CHECK_MODULES([XML2], [libxml-2.0 >= 2.6.0], [
    have_libxml2="yes"
-   AC_DEFINE([USE_LIBXML2], 1, [Whether to use libxml2])
+   AC_DEFINE([USE_LIBXML2], [1], [Whether to use libxml2])
+], [
+   have_libxml2="no"
+])
+
+
+dnl zlib compression
+dnl
+ZLIB_CFLAGS=""
+ZLIB_LIBS=""
+have_zlib="no"
+zlib_explicit="no"
+zlib_path=""
+AC_ARG_WITH([zlib],
+        AS_HELP_STRING([--with-zlib@<:@=auto|yes|no|DIR@:>@],[use system zlib 1.2.12 or newer @<:@default=auto@:>@]),
+        [
+        zlib_explicit="yes"
+        if test "$withval" = "no"; then
+            want_zlib="no"
+        elif test "$withval" = "yes" || test "$withval" = "auto"; then
+            want_zlib="$withval"
+        else
+            want_zlib="yes"
+            zlib_path="$withval"
+        fi
+        ],
+        [want_zlib="auto"]
+)
+
+if test "x$want_zlib" != "xno"; then
+  if test -n "$zlib_path"; then
+    if test ! -d "$zlib_path"; then
+      AC_MSG_ERROR([--with-zlib: '$zlib_path' is not a directory])
+    fi
+    zlib_dir_lib="no"
+    for zlib_candidate in "$zlib_path"/lib/libz.*; do
+      if test -e "$zlib_candidate"; then
+        zlib_dir_lib="yes"
+      fi
+    done
+    if test ! -f "$zlib_path/include/zlib.h" || test "x$zlib_dir_lib" != "xyes"; then
+      AC_MSG_ERROR([zlib 1.2.12 or newer was requested but its headers or library were not found])
+    fi
+    ZLIB_CFLAGS="-I$zlib_path/include"
+    ZLIB_LIBS="-L$zlib_path/lib"
+  fi
+  zlib_pkgs="no"
+  if test -z "$zlib_path" && test -n "$PKG_CONFIG" && \
+     $PKG_CONFIG --exists zlib 2>/dev/null && \
+     $PKG_CONFIG --atleast-version=1.2.12 zlib 2>/dev/null; then
+    ZLIB_CFLAGS=`$PKG_CONFIG --cflags zlib 2>/dev/null`
+    ZLIB_LIBS=`$PKG_CONFIG --libs zlib 2>/dev/null`
+    zlib_pkgs="yes"
+  fi
+  if test "x$zlib_pkgs" != "xyes"; then
+    ZLIB_LIBS="$ZLIB_LIBS -lz"
+  fi
+
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  CPPFLAGS="$CPPFLAGS $ZLIB_CFLAGS"
+  LIBS="$LIBS $ZLIB_LIBS"
+
+  zlib_header="no"
+  zlib_version_ok="no"
+  zlib_libs_ok="no"
+  AC_CHECK_HEADER([zlib.h], [zlib_header="yes"], [zlib_header="no"])
+  if test "x$zlib_header" = "xyes"; then
+    AC_MSG_CHECKING([whether zlib is 1.2.12 or newer])
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <zlib.h>]], [[
+#if !defined(ZLIB_VERNUM) || ZLIB_VERNUM < 0x12c0
+#error zlib 1.2.12 or newer is required
+#endif
+    ]])], [zlib_version_ok="yes"], [zlib_version_ok="no"])
+    AC_MSG_RESULT([$zlib_version_ok])
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <zlib.h>]], [[
+        void *volatile p1 = (void *) &deflateInit2_;
+        void *volatile p2 = (void *) &deflate;
+        void *volatile p3 = (void *) &deflateEnd;
+        void *volatile p4 = (void *) &zlibVersion;
+        (void) p1; (void) p2; (void) p3; (void) p4;
+    ]])], [zlib_libs_ok="yes"], [zlib_libs_ok="no"])
+  fi
+
+  CPPFLAGS="$saved_CPPFLAGS"
+  LIBS="$saved_LIBS"
+
+  if test "x$zlib_header" = "xyes" && \
+     test "x$zlib_version_ok" = "xyes" && \
+     test "x$zlib_libs_ok" = "xyes"; then
+    have_zlib="yes"
+    AC_DEFINE(HAVE_ZLIB, 1, [Have zlib compression library])
+  else
+    ZLIB_CFLAGS=""
+    ZLIB_LIBS=""
+    if test "x$zlib_explicit" = "xyes"; then
+      AC_MSG_ERROR([zlib 1.2.12 or newer was requested but its headers or library were not found])
+    else
+      AC_MSG_ERROR([zlib 1.2.12 or newer is required for the gzip and deflate encoders; install zlib or configure with --without-zlib])
+    fi
+  fi
+else
+  AC_MSG_WARN([zlib support disabled; the gzip and deflate encoders will not be built])
 fi
 
-AM_CONDITIONAL(HAVE_LIBXML, test "x$have_libxml2" = "xyes")
+if test "x$have_zlib" = "xyes"; then
+  ZLIB_ENCODER_SAMPLE_RULE="vserver!1!rule!5!encoder!gzip = 1"
+else
+  ZLIB_ENCODER_SAMPLE_RULE="# zlib support disabled in this build: gzip encoder rule omitted"
+fi
+
+if test "x$have_zlib" = "xyes"; then
+  HAVE_ZLIB="True"
+else
+  HAVE_ZLIB="False"
+fi
+AC_MSG_CHECKING(for zlib)
+AC_MSG_RESULT([$have_zlib])
+AC_SUBST(ZLIB_CFLAGS)
+AC_SUBST(ZLIB_LIBS)
+AC_SUBST([ZLIB_ENCODER_SAMPLE_RULE])
+AC_SUBST([HAVE_ZLIB])
+AM_CONDITIONAL(HAVE_ZLIB, test "x$have_zlib" = "xyes")
+
+dnl
+dnl Brotli encoder library
+dnl
+BROTLI_CFLAGS=""
+BROTLI_LIBS=""
+have_brotli="no"
+brotli_explicit="no"
+brotli_path=""
+AC_ARG_WITH([brotli],
+        AS_HELP_STRING([--with-brotli@<:@=auto|yes|no|DIR@:>@],[use the Brotli encoder library 1.0.9 or newer @<:@default=auto@:>@]),
+        [
+        if test "$withval" = "no"; then
+            want_brotli="no"
+        elif test "$withval" = "yes"; then
+            want_brotli="yes"
+            brotli_explicit="yes"
+        elif test "$withval" = "auto"; then
+            want_brotli="auto"
+        else
+            want_brotli="yes"
+            brotli_explicit="yes"
+            brotli_path="$withval"
+        fi
+        ],
+        [want_brotli="auto"]
+)
+
+if test "x$want_brotli" != "xno"; then
+  if test -n "$brotli_path"; then
+    if test ! -d "$brotli_path"; then
+      AC_MSG_ERROR([--with-brotli: '$brotli_path' is not a directory])
+    fi
+    brotli_dir_lib="no"
+    for brotli_candidate in "$brotli_path"/lib/libbrotli*; do
+      if test -e "$brotli_candidate"; then
+        brotli_dir_lib="yes"
+      fi
+    done
+    if test ! -f "$brotli_path/include/brotli/encode.h" || test "x$brotli_dir_lib" != "xyes"; then
+      AC_MSG_ERROR([Brotli 1.0.9 or newer was requested but its headers or library were not found])
+    fi
+    BROTLI_CFLAGS="-I$brotli_path/include"
+    BROTLI_LIBS="-L$brotli_path/lib"
+  fi
+
+  brotli_pkgs="no"
+  brotli_version_ok="no"
+  if test -n "$PKG_CONFIG"; then
+    if test -n "$brotli_path"; then
+      brotli_pc_path="$brotli_path/lib/pkgconfig:$brotli_path/lib64/pkgconfig:$brotli_path/share/pkgconfig"
+      if PKG_CONFIG_PATH="$brotli_pc_path${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+         $PKG_CONFIG --exists libbrotlienc 2>/dev/null && \
+         PKG_CONFIG_PATH="$brotli_pc_path${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+         $PKG_CONFIG --atleast-version=1.0.9 libbrotlienc 2>/dev/null; then
+        brotli_version_ok="yes"
+      fi
+    elif $PKG_CONFIG --exists libbrotlienc 2>/dev/null; then
+      if $PKG_CONFIG --atleast-version=1.0.9 libbrotlienc 2>/dev/null; then
+        BROTLI_CFLAGS=`$PKG_CONFIG --cflags libbrotlienc libbrotlicommon 2>/dev/null`
+        BROTLI_LIBS=`$PKG_CONFIG --libs libbrotlienc libbrotlicommon 2>/dev/null`
+        brotli_pkgs="yes"
+        brotli_version_ok="yes"
+      fi
+    fi
+  fi
+  if test "x$brotli_pkgs" != "xyes" && test "x$brotli_version_ok" = "xyes"; then
+    BROTLI_LIBS="$BROTLI_LIBS -lbrotlienc -lbrotlicommon"
+  fi
+
+  if test "x$brotli_version_ok" = "xyes"; then
+    saved_CPPFLAGS="$CPPFLAGS"
+    saved_LIBS="$LIBS"
+    CPPFLAGS="$CPPFLAGS $BROTLI_CFLAGS"
+    LIBS="$LIBS $BROTLI_LIBS"
+
+    brotli_header="no"
+    brotli_libs="no"
+    AC_CHECK_HEADER([brotli/encode.h], [brotli_header="yes"], [brotli_header="no"])
+    if test "x$brotli_header" = "xyes"; then
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <brotli/encode.h>]], [[
+          void *volatile p1 = (void *) &BrotliEncoderCreateInstance;
+          void *volatile p2 = (void *) &BrotliEncoderDestroyInstance;
+          void *volatile p3 = (void *) &BrotliEncoderSetParameter;
+          void *volatile p4 = (void *) &BrotliEncoderCompressStream;
+          void *volatile p5 = (void *) &BrotliEncoderIsFinished;
+          void *volatile p6 = (void *) &BrotliEncoderHasMoreOutput;
+          void *volatile p7 = (void *) &BrotliEncoderVersion;
+          (void) p1; (void) p2; (void) p3; (void) p4;
+          (void) p5; (void) p6; (void) p7;
+      ]])], [brotli_libs="yes"], [brotli_libs="no"])
+    fi
+
+    CPPFLAGS="$saved_CPPFLAGS"
+    LIBS="$saved_LIBS"
+
+    if test "x$brotli_header" = "xyes" && test "x$brotli_libs" = "xyes"; then
+      have_brotli="yes"
+      AC_DEFINE(HAVE_BROTLI, 1, [Have Brotli encoder library])
+    fi
+  fi
+
+  if test "x$have_brotli" != "xyes"; then
+    BROTLI_CFLAGS=""
+    BROTLI_LIBS=""
+    if test "x$brotli_explicit" = "xyes"; then
+      AC_MSG_ERROR([Brotli 1.0.9 or newer was requested but its headers, library or pkg-config metadata were not found])
+    else
+      AC_MSG_WARN([Brotli library or pkg-config metadata not found; disabling brotli encoder])
+    fi
+  fi
+fi
+
+if test "x$have_brotli" = "xyes"; then
+  HAVE_BROTLI="True"
+else
+  HAVE_BROTLI="False"
+fi
+AC_MSG_CHECKING(for brotli)
+AC_MSG_RESULT([$have_brotli])
+AC_SUBST(BROTLI_CFLAGS)
+AC_SUBST(BROTLI_LIBS)
+AC_SUBST([HAVE_BROTLI])
+AM_CONDITIONAL(HAVE_BROTLI, test "x$have_brotli" = "xyes")
+
+dnl
+dnl Zstandard encoder library
+dnl
+ZSTD_CFLAGS=""
+ZSTD_LIBS=""
+have_zstd="no"
+zstd_explicit="no"
+zstd_path=""
+AC_ARG_WITH([zstd],
+        AS_HELP_STRING([--with-zstd@<:@=auto|yes|no|DIR@:>@],[use the Zstandard library 1.4.0 or newer @<:@default=auto@:>@]),
+        [
+        if test "$withval" = "no"; then
+            want_zstd="no"
+        elif test "$withval" = "yes"; then
+            want_zstd="yes"
+            zstd_explicit="yes"
+        elif test "$withval" = "auto"; then
+            want_zstd="auto"
+        else
+            want_zstd="yes"
+            zstd_explicit="yes"
+            zstd_path="$withval"
+        fi
+        ],
+        [want_zstd="auto"]
+)
+
+if test "x$want_zstd" != "xno"; then
+  if test -n "$zstd_path"; then
+    if test ! -d "$zstd_path"; then
+      AC_MSG_ERROR([--with-zstd: '$zstd_path' is not a directory])
+    fi
+    zstd_dir_lib="no"
+    for zstd_candidate in "$zstd_path"/lib/libzstd.*; do
+      if test -e "$zstd_candidate"; then
+        zstd_dir_lib="yes"
+      fi
+    done
+    if test ! -f "$zstd_path/include/zstd.h" || test "x$zstd_dir_lib" != "xyes"; then
+      AC_MSG_ERROR([Zstandard 1.4.0 or newer was requested but its headers or library were not found])
+    fi
+    ZSTD_CFLAGS="-I$zstd_path/include"
+    ZSTD_LIBS="-L$zstd_path/lib"
+  fi
+
+  zstd_pkgs="no"
+  zstd_version_ok="yes"
+  if test -z "$zstd_path" && test -n "$PKG_CONFIG" && \
+     $PKG_CONFIG --exists libzstd 2>/dev/null; then
+    if $PKG_CONFIG --atleast-version=1.4.0 libzstd 2>/dev/null; then
+      ZSTD_CFLAGS=`$PKG_CONFIG --cflags libzstd 2>/dev/null`
+      ZSTD_LIBS=`$PKG_CONFIG --libs libzstd 2>/dev/null`
+      zstd_pkgs="yes"
+    else
+      zstd_version_ok="no"
+    fi
+  fi
+  if test "x$zstd_pkgs" != "xyes" && test "x$zstd_version_ok" = "xyes"; then
+    ZSTD_LIBS="$ZSTD_LIBS -lzstd"
+  fi
+
+  if test "x$zstd_version_ok" = "xyes"; then
+    saved_CPPFLAGS="$CPPFLAGS"
+    saved_LIBS="$LIBS"
+    CPPFLAGS="$CPPFLAGS $ZSTD_CFLAGS"
+    LIBS="$LIBS $ZSTD_LIBS"
+
+    zstd_header="no"
+    zstd_version="no"
+    zstd_libs="no"
+    AC_CHECK_HEADER([zstd.h], [zstd_header="yes"], [zstd_header="no"])
+    if test "x$zstd_header" = "xyes"; then
+      AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <zstd.h>]], [[
+#if !defined(ZSTD_VERSION_NUMBER) || ZSTD_VERSION_NUMBER < 10400
+#error zstd 1.4.0 or newer is required
+#endif
+      ]])], [zstd_version="yes"], [zstd_version="no"])
+      if test "x$zstd_version" = "xyes"; then
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <zstd.h>]], [[
+            void *volatile p1 = (void *) &ZSTD_createCCtx;
+            void *volatile p2 = (void *) &ZSTD_freeCCtx;
+            void *volatile p3 = (void *) &ZSTD_compressStream2;
+            void *volatile p4 = (void *) &ZSTD_CCtx_setParameter;
+            void *volatile p5 = (void *) &ZSTD_minCLevel;
+            void *volatile p6 = (void *) &ZSTD_maxCLevel;
+            void *volatile p7 = (void *) &ZSTD_isError;
+            void *volatile p8 = (void *) &ZSTD_getErrorName;
+            (void) p1; (void) p2; (void) p3; (void) p4;
+            (void) p5; (void) p6; (void) p7; (void) p8;
+        ]])], [zstd_libs="yes"], [zstd_libs="no"])
+      fi
+    fi
+
+    CPPFLAGS="$saved_CPPFLAGS"
+    LIBS="$saved_LIBS"
+
+    if test "x$zstd_header" = "xyes" && test "x$zstd_version" = "xyes" && test "x$zstd_libs" = "xyes"; then
+      have_zstd="yes"
+      AC_DEFINE(HAVE_ZSTD, 1, [Have Zstandard library])
+    fi
+  fi
+
+  if test "x$have_zstd" != "xyes"; then
+    ZSTD_CFLAGS=""
+    ZSTD_LIBS=""
+    if test "x$zstd_explicit" = "xyes"; then
+      AC_MSG_ERROR([Zstandard 1.4.0 or newer was requested but its headers or library were not found])
+    else
+      AC_MSG_WARN([Zstandard library or API not found; disabling zstd encoder])
+    fi
+  fi
+fi
+
+if test "x$have_zstd" = "xyes"; then
+  HAVE_ZSTD="True"
+else
+  HAVE_ZSTD="False"
+fi
+AC_MSG_CHECKING(for zstd)
+AC_MSG_RESULT([$have_zstd])
+AC_SUBST(ZSTD_CFLAGS)
+AC_SUBST(ZSTD_LIBS)
+AC_SUBST([HAVE_ZSTD])
+AM_CONDITIONAL(HAVE_ZSTD, test "x$have_zstd" = "xyes")
 
 
 dnl
 dnl WWW root directory, and user/group
 dnl
-AC_ARG_WITH(wwwroot, AC_HELP_STRING([--with-wwwroot=DIR], [Set the WWW root directory]),
-		  WWW_ROOT="$withval", [
-   dnl MacOS X
-   if test -d "/Library/WebServer/Documents"; then
-	   WWW_ROOT="/Library/WebServer/Documents"
-   dnl Some Linux
-   elif test -d "/srv/www/htdocs"; then
-	   WWW_ROOT="/srv/www/htdocs"
-   dnl Default
-   else
-	   WWW_ROOT="$localstatedir/www"
-   fi
-])
+AC_ARG_WITH(wwwroot, AS_HELP_STRING([--with-wwwroot=DIR],[Set the WWW root directory]),
+		  WWW_ROOT="$withval", WWW_ROOT="$localstatedir/www")
 AC_SUBST(WWW_ROOT)
 
-AC_ARG_WITH(cgiroot, AC_HELP_STRING([--with-cgiroot=DIR], [Set the CGI directory]),
-		  CGI_ROOT="$withval", [
-   dnl MacOS X
-   if test -d "/Library/WebServer/CGI-Executables"; then
-	   CGI_ROOT="/Library/WebServer/CGI-Executables"
-   dnl Some Linux
-   elif test -d "/srv/www/cgi-bin"; then
-	   CGI_ROOT="/srv/www/cgi-bin"
-   dnl Default
-   else
-	   CGI_ROOT="$prefix/lib/cgi-bin"
-   fi
-])
+AC_ARG_WITH(cgiroot, AS_HELP_STRING([--with-cgiroot=DIR],[Set the CGI directory]),
+		  CGI_ROOT="$withval", CGI_ROOT="$libdir/cgi-bin")
 AC_SUBST(CGI_ROOT)
 
-AC_ARG_WITH(wwwuser, AC_HELP_STRING([--with-wwwuser=USER], [Set default execution user]),
+AC_ARG_WITH(wwwuser, AS_HELP_STRING([--with-wwwuser=USER],[Set default execution user]),
 		  WWW_USER="$withval", WWW_USER="")
+if test -n "$WWW_USER"; then
+  case "$WWW_USER" in
+    *@<:@!A-Za-z0-9_.+-@:>@*)
+      AC_MSG_ERROR([--with-wwwuser: "$WWW_USER" contains invalid characters (allowed: letters, digits, '.', '_', '+', '-')]) ;;
+  esac
+fi
 AC_SUBST(WWW_USER)
 
-AC_ARG_WITH(wwwgroup, AC_HELP_STRING([--with-wwwgroup=GROUP], [Set default execution group]),
+AC_ARG_WITH(wwwgroup, AS_HELP_STRING([--with-wwwgroup=GROUP],[Set default execution group]),
 		  WWW_GROUP="$withval", WWW_GROUP="")
+if test -n "$WWW_GROUP"; then
+  case "$WWW_GROUP" in
+    *@<:@!A-Za-z0-9_.+-@:>@*)
+      AC_MSG_ERROR([--with-wwwgroup: "$WWW_GROUP" contains invalid characters (allowed: letters, digits, '.', '_', '+', '-')]) ;;
+  esac
+fi
 AC_SUBST(WWW_GROUP)
 
 
 dnl
 dnl PHP fcgi
 dnl
-AC_ARG_WITH(php, AC_HELP_STRING([--with-php=/path/to/php], [Path to php-fpm or php-cgi]),
+AC_ARG_WITH(php, AS_HELP_STRING([--with-php=/path/to/php],[Path to php-fpm or php-cgi]),
 	       PHPCGI="$withval", PHPCGI="")
 
 dnl If no php, try to find it
@@ -1407,116 +2073,195 @@ else
 fi
 
 dnl
-dnl Python
+dnl Python (build, documentation and QA)
 dnl
-wants_admin="yes"
-have_python="yes"
+have_python="no"
 
-AC_ARG_WITH([python], AC_HELP_STRING([--with-python=/path/to/python],[Path to Python interpreter]),
-		  PYTHON="$withval",
+AC_ARG_WITH([python], AS_HELP_STRING([--with-python=/path/to/python3],[Path to Python 3 interpreter for build, docs and QA]),
+          PYTHON="$withval",
 [
-   AC_PATH_PROGS(PYTHON, python python2 python2.7 python2.6 python2.5 python2.4)
+   AC_CACHE_VAL([ac_cv_path_PYTHON],
+     [AC_PATH_PROGS_FEATURE_CHECK([PYTHON], [python3 python3.13 python3.12 python3.11 python3.10 python3.9 python3.8],
+        [$ac_path_PYTHON -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1 &&
+        ac_cv_path_PYTHON=$ac_path_PYTHON ac_path_PYTHON_found=:])])
+   if test "x$ac_cv_path_PYTHON" != "x"; then
+     PYTHON="$ac_cv_path_PYTHON"
+   fi
 ])
 
 if test "x$PYTHON" != "x"; then
-   AC_MSG_CHECKING([Python 2.x interpreter])
-   v=`$PYTHON -c 'import sys; print (sys.version_info[[0]])'`
-   if test "x$v" != "x2"; then
-     have_python="no"
-     wants_admin="no"
-	AC_MSG_RESULT([no])
-	AC_MSG_WARN([
-*** Cherokee-admin requires Python 2.x. Please, use the --with-python
-*** parameter to specify a Python 2.4, 2.5, 2.6 or 2.7 interpreter.
-*** BEWARE: Cherokee-admin support has been disabled.])
+   AC_MSG_CHECKING([for Python 3.8 or newer])
+   if $PYTHON -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+     have_python="yes"
+     AC_MSG_RESULT([$PYTHON])
+     AC_SUBST(PYTHON)
    else
-     AC_MSG_RESULT([yes])
+     AC_MSG_RESULT([no])
+     AC_MSG_ERROR([
+*** Cherokee requires Python 3.8 or newer for the build, documentation
+*** and QA tools. Please use --with-python to specify a suitable interpreter.])
    fi
 else
-    have_python="no"
-    wants_admin="no"
-    AC_MSG_WARN([
-*** Python must be installed on your system but python interpreter couldn't
-*** be found in path. Please check that python is in path, or install it.
-*** BEWARE: Cherokee-admin support has been disabled.])
+    AC_MSG_ERROR([
+*** Python 3.8 or newer is required for the build, documentation and QA
+*** tools. Please install python3 or use --with-python.])
 fi
 
 dnl
-dnl Cherokee admin
+dnl Cherokee admin (optional legacy Python 2 component)
 dnl
-if test "x$wants_admin" = "xyes"; then
-   AC_ARG_ENABLE(admin,
-	      AC_HELP_STRING([--disable-admin],[Disable Cherokee-admin installation]),
-					 wants_admin="$enableval", wants_admin="yes")
+wants_admin="auto"
+admin_explicit="no"
+AC_ARG_ENABLE([admin],
+          AS_HELP_STRING([--enable-admin],[Build Cherokee-admin (requires Python 2)]),
+          [wants_admin="$enableval"; admin_explicit="yes"], [])
+
+AC_ARG_WITH([admin-python], AS_HELP_STRING([--with-admin-python=/path/to/python2],[Path to Python 2 interpreter for admin]),
+          ADMIN_PYTHON="$withval",
+[
+   AC_PATH_PROGS(ADMIN_PYTHON, [python2 python2.7 python2.6 python2.5 python2.4])
+])
+
+admin_python_ok="no"
+if test "x$ADMIN_PYTHON" != "x"; then
+   if $ADMIN_PYTHON -c 'import sys; sys.exit(0 if sys.version_info[0] == 2 else 1)' >/dev/null 2>&1; then
+      admin_python_ok="yes"
+      AC_DEFINE_UNQUOTED(PATH_PYTHON2, ["$ADMIN_PYTHON"], [Define path to Python 2.x interpreter for admin])
+   fi
 fi
+
+if test "x$wants_admin" != "xno"; then
+   if test "x$admin_python_ok" != "xyes"; then
+      if test "x$admin_explicit" = "xyes"; then
+         AC_MSG_ERROR([
+*** Cherokee-admin requires Python 2, but no Python 2 interpreter was found.
+*** Install Python 2 or use --disable-admin to build without the legacy admin UI.])
+      else
+         AC_MSG_WARN([Python 2 was not found; disabling Cherokee-admin. Use --with-admin-python to enable it.])
+         wants_admin="no"
+      fi
+   fi
+else
+   wants_admin="no"
+fi
+AC_SUBST(ADMIN_PYTHON)
 AM_CONDITIONAL(INSTALL_ADMIN, test "x$wants_admin" != "xno")
 
 dnl
-dnl Clean files generated from *.pre
+dnl Native Language Support
 dnl
-pres="constants.h cherokee.conf.sample performance.conf.sample http-cherokee.xml admin/configured.py contrib/cherokee"
+if test "x$wants_admin" = "xyes"; then
+  nls_default="yes"
+else
+  nls_default="no"
+fi
+AM_PO_SUBDIRS
 
-AC_MSG_NOTICE([Deleting .pre files])
-rm -f $pres
+if test "x$USE_NLS" = "xyes"; then
+   AC_CHECK_PROG([HAVE_MSGFMT], [msgfmt], [yes], [no])
+
+   if test "x$HAVE_MSGFMT" = "xno"; then
+      if test "x$nls_explicit" = "xyes" || test "x$wants_admin" = "xyes"; then
+         AC_MSG_ERROR([msgfmt not found. Install the 'gettext' package or pass --disable-nls to configure.])
+      else
+         AC_MSG_WARN([msgfmt not found; disabling NLS])
+         USE_NLS="no"
+      fi
+   fi
+fi
+
+AM_CONDITIONAL(NLS_ENABLED, test "x$USE_NLS" = "xyes")
 
 dnl
-dnl Options
+dnl Static and dynamic modules
 dnl
-use_static_module=""
+all_modules="error_redir error_nn server_info file dirlist cgi fcgi scgi uwsgi proxy redir common ssi secdownload empty_gif drop admin custom_error dbslayer streaming gzip deflate brotli zstd ncsa combined custom pam ldap mysql htpasswd plain htdigest authlist round_robin ip_hash failover directory extensions request header exists fullpath method from bind tls geoip url_arg v_or wildcard rehost target_ip evhost post_track post_report libssl render_rrd rrd not and or zeroomq tmi"
+
+available_modules=""
+for mod in $all_modules; do
+  mod_available="yes"
+  case "$mod" in
+    pam) test "x$have_pam" = "xyes" || mod_available="no" ;;
+    ldap) test "x$have_ldap" = "xyes" || mod_available="no" ;;
+    mysql|dbslayer) test "x$have_mysql" = "xyes" || mod_available="no" ;;
+    geoip) test "x$have_geoip" = "xyes" || mod_available="no" ;;
+    htpasswd) test "x$use_crypt" = "xyes" || mod_available="no" ;;
+    libssl) test "x$have_openssl" = "xyes" || mod_available="no" ;;
+    streaming) test "x$have_ffmpeg" = "xyes" || mod_available="no" ;;
+    gzip|deflate) test "x$have_zlib" = "xyes" || mod_available="no" ;;
+    brotli) test "x$have_brotli" = "xyes" || mod_available="no" ;;
+    zstd) test "x$have_zstd" = "xyes" || mod_available="no" ;;
+  esac
+  if test "x$mod_available" = "xyes"; then
+    available_modules="$available_modules $mod"
+  fi
+done
+
 AC_ARG_ENABLE(static-module,
-	   AC_HELP_STRING([--enable-static-module=MODULE][]),
-	   [use_static_module="$use_static_module $enableval "],[])
+  AS_HELP_STRING([--enable-static-module=MODULE],[Link MODULE statically; repeatable, or use all]), [], [])
 
-modules="error_redir error_nn server_info file dirlist cgi fcgi scgi uwsgi proxy redir common ssi secdownload empty_gif drop admin custom_error dbslayer streaming gzip deflate ncsa combined custom pam ldap mysql htpasswd plain htdigest authlist round_robin ip_hash failover directory extensions request header exists fullpath method from bind tls geoip url_arg v_or wildcard rehost target_ip evhost post_track post_report libssl render_rrd rrd not and or zeromq tmi"
+selected_static_modules=""
+select_all_static="no"
+if test "x$cherokee_static_module_bare" = "xyes"; then
+  AC_MSG_ERROR([--enable-static-module requires a module name or 'all'])
+fi
+for mod_value in $cherokee_static_module_values; do
+  if test -z "$mod_value" || test "x$mod_value" = "xyes"; then
+    AC_MSG_ERROR([--enable-static-module requires a module name or 'all'])
+  fi
+  if test "x$mod_value" = "xno"; then
+    continue
+  fi
+  if test "x$mod_value" = "xall"; then
+    select_all_static="yes"
+    continue
+  fi
+  case " $all_modules " in
+    *" $mod_value "*) ;;
+    *) AC_MSG_ERROR([unknown static module '$mod_value']) ;;
+  esac
+  case " $available_modules " in
+    *" $mod_value "*) ;;
+    *) AC_MSG_ERROR([static module '$mod_value' is not available with the current dependency configuration]) ;;
+  esac
+  case " $selected_static_modules " in
+    *" $mod_value "*) ;;
+    *) selected_static_modules="$selected_static_modules $mod_value" ;;
+  esac
+done
 
-# Remove modules that will not be compiles
-#
-if test "x$have_pam" != "xyes"; then
-	modules=`echo $modules | sed s/pam//`
-fi
-if test "x$have_ldap" != "xyes"; then
-	modules=`echo $modules | sed s/ldap//`
-fi
-if test "x$have_mysql" != "xyes"; then
-	modules=`echo $modules | sed s/mysql//`
-	modules=`echo $modules | sed s/dbslayer//`
-fi
-if test "x$have_geoip" != "xyes"; then
-	modules=`echo $modules | sed s/geoip//`
-fi
-if test "$use_crypt" != "yes"; then
-	modules=`echo $modules | sed s/htpasswd//`
-fi
-if test "$have_openssl" != "yes"; then
-	modules=`echo $modules | sed s/libssl//`
-fi
-if test "x$have_ffmpeg" != "xyes"; then
-	modules=`echo $modules | sed s/streaming//`
+if test "x$select_all_static" = "xyes"; then
+  selected_static_modules="$available_modules"
 fi
 if test "x$have_zmq" != "xyes"; then
 	modules=`echo $modules | sed s/zeromq//`
 	modules=`echo $modules | sed s/tmi//`
 fi
 
+is_static_selected() {
+  case " $selected_static_modules " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 add_calls=""
 init_calls=""
 headers=""
 ext_defs=""
 
-for mod in $modules; do
-	AC_MSG_CHECKING([module "$mod"])
+for mod in $available_modules; do
+  AC_MSG_CHECKING([module "$mod"])
 
-	if echo $use_static_module | grep -w $mod >/dev/null || echo $use_static_module | grep all >/dev/null; then
-		 ext_defs="$ext_defs \n extern cherokee_plugin_info_t cherokee_${mod}_info;"
-
-		 headers="$headers \n void PLUGIN_INIT_NAME($mod) (cherokee_plugin_loader_t *loader);"
-		 add_calls="$add_calls \n add_static_entry (loader, \"$mod\", PLUGIN_INFO_PTR($mod));"
-		 init_calls="$init_calls \n PLUGIN_INIT_NAME($mod)(loader);"
-
-	      AC_MSG_RESULT([static])
-	else
-	      AC_MSG_RESULT([dynamic])
-	fi
+  if is_static_selected "$mod"; then
+    ext_defs="$ext_defs \n extern cherokee_plugin_info_t cherokee_${mod}_info;"
+    headers="$headers \n void PLUGIN_INIT_NAME($mod) (cherokee_plugin_loader_t *loader);"
+    add_calls="$add_calls \n add_static_entry (loader, \"$mod\", PLUGIN_INFO_PTR($mod));"
+    init_calls="$init_calls \n PLUGIN_INIT_NAME($mod)(loader);"
+    AC_MSG_RESULT([static])
+  else
+    AC_MSG_RESULT([dynamic])
+  fi
 done
 
 AC_MSG_CHECKING([loader.autoconf files])
@@ -1528,115 +2273,230 @@ AC_MSG_RESULT([done])
 dnl
 dnl Static/Dynamic modules
 dnl
-conf_h="cherokee/loader.autoconf.h"
-AM_CONDITIONAL(STATIC_HANDLER_SERVER_INFO,    grep server_info    $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_FILE,           grep file           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_ADMIN,          grep admin          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_DIRLIST,        grep dirlist        $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_CGI,            grep cgi            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_FCGI,           grep fcgi           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_SCGI,           grep scgi           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_UWSGI,          grep uwsgi          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_REDIR,          grep redir          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_ERROR_REDIR,    grep error_redir    $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_ERROR_NN,       grep error_nn       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_COMMON,         grep common         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_CGI,            grep cgi            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_PROXY,          grep proxy          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_SSI,            grep ssi            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_SECDOWNLOAD,    grep secdownload    $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_EMPTY_GIF,      grep empty_gif      $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_DROP,           grep drop           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_CUSTOM_ERROR,   grep custom_error   $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_DBSLAYER,       grep dbslayer       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_STREAMING,      grep streaming      $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_ZEROMQ,         grep zeromq         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_TMI,            grep tmi            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_HANDLER_RENDER_RRD,     grep render_rrd     $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_ENCODER_GZIP,           grep gzip           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_ENCODER_DEFLATE,        grep deflate        $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_LOGGER_NCSA,            grep ncsa           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_LOGGER_COMBINED,        grep combined       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_LOGGER_CUSTOM,          grep custom         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_PAM,          grep pam            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_LDAP,         grep ldap           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_MYSQL,        grep mysql          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_HTPASSWD,     grep htpasswd       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_PLAIN,        grep plain          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_HTDIGEST,     grep htdigest       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VALIDATOR_AUTHLIST,     grep authlist       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_BALANCER_ROUND_ROBIN,   grep round_robin    $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_BALANCER_IP_HASH,       grep ip_hash        $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_BALANCER_FAILOVER,      grep failover       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_CRYPTOR_LIBSSL,         grep libssl         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_DIRECTORY,         grep directory      $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_EXTENSIONS,        grep extensions     $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_REQUEST,           grep request        $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_HEADER,            grep header         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_EXISTS,        	 grep exists         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_FULL_PATH,         grep fullpath       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_BIND,        	 grep bind           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_TLS,        	 	 grep tls            $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_METHOD,        	 grep method         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_FROM,        	 grep from           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_GEOIP,             grep geoip          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_URL_ARG,        	 grep url_arg        $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VRULE_OR,               grep v_or           $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VRULE_WILDCARD,         grep wildcard       $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VRULE_REHOST,           grep rehost         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_VRULE_TARGET_IP,        grep target_ip      $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_GEN_EVHOST,             grep evhost         $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_POST_TRACK,             grep post_track     $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_POST_REPORT,            grep post_report    $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_COLLECTOR_RRD,          grep rrd            $conf_h >/dev/null)
-# These must be at the end
-AM_CONDITIONAL(STATIC_RULE_NOT,               grep _not_          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_AND,               grep _and_          $conf_h >/dev/null)
-AM_CONDITIONAL(STATIC_RULE_OR,                grep _or_           $conf_h >/dev/null)
+AM_CONDITIONAL(STATIC_HANDLER_SERVER_INFO,    is_static_selected server_info)
+AM_CONDITIONAL(STATIC_HANDLER_FILE,           is_static_selected file)
+AM_CONDITIONAL(STATIC_HANDLER_ADMIN,          is_static_selected admin)
+AM_CONDITIONAL(STATIC_HANDLER_DIRLIST,        is_static_selected dirlist)
+AM_CONDITIONAL(STATIC_HANDLER_CGI,            is_static_selected cgi)
+AM_CONDITIONAL(STATIC_HANDLER_FCGI,           is_static_selected fcgi)
+AM_CONDITIONAL(STATIC_HANDLER_SCGI,           is_static_selected scgi)
+AM_CONDITIONAL(STATIC_HANDLER_UWSGI,          is_static_selected uwsgi)
+AM_CONDITIONAL(STATIC_HANDLER_REDIR,          is_static_selected redir)
+AM_CONDITIONAL(STATIC_HANDLER_ERROR_REDIR,    is_static_selected error_redir)
+AM_CONDITIONAL(STATIC_HANDLER_ERROR_NN,       is_static_selected error_nn)
+AM_CONDITIONAL(STATIC_HANDLER_COMMON,         is_static_selected common)
+AM_CONDITIONAL(STATIC_HANDLER_PROXY,          is_static_selected proxy)
+AM_CONDITIONAL(STATIC_HANDLER_SSI,            is_static_selected ssi)
+AM_CONDITIONAL(STATIC_HANDLER_SECDOWNLOAD,    is_static_selected secdownload)
+AM_CONDITIONAL(STATIC_HANDLER_EMPTY_GIF,      is_static_selected empty_gif)
+AM_CONDITIONAL(STATIC_HANDLER_DROP,           is_static_selected drop)
+AM_CONDITIONAL(STATIC_HANDLER_CUSTOM_ERROR,   is_static_selected custom_error)
+AM_CONDITIONAL(STATIC_HANDLER_DBSLAYER,       is_static_selected dbslayer)
+AM_CONDITIONAL(STATIC_HANDLER_STREAMING,      is_static_selected streaming)
+AM_CONDITIONAL(STATIC_HANDLER_RENDER_RRD,     is_static_selected render_rrd)
+AM_CONDITIONAL(STATIC_HANDLER_ZEROMQ,         is_static_selected zeromq)
+AM_CONDITIONAL(STATIC_HANDLER_TMI,            is_static_selected tmi)
+AM_CONDITIONAL(STATIC_ENCODER_GZIP,           is_static_selected gzip)
+AM_CONDITIONAL(STATIC_ENCODER_DEFLATE,        is_static_selected deflate)
+AM_CONDITIONAL(STATIC_ENCODER_BROTLI,         is_static_selected brotli)
+AM_CONDITIONAL(STATIC_ENCODER_ZSTD,           is_static_selected zstd)
+AM_CONDITIONAL(STATIC_LOGGER_NCSA,            is_static_selected ncsa)
+AM_CONDITIONAL(STATIC_LOGGER_COMBINED,        is_static_selected combined)
+AM_CONDITIONAL(STATIC_LOGGER_CUSTOM,          is_static_selected custom)
+AM_CONDITIONAL(STATIC_VALIDATOR_PAM,          is_static_selected pam)
+AM_CONDITIONAL(STATIC_VALIDATOR_LDAP,         is_static_selected ldap)
+AM_CONDITIONAL(STATIC_VALIDATOR_MYSQL,        is_static_selected mysql)
+AM_CONDITIONAL(STATIC_VALIDATOR_HTPASSWD,     is_static_selected htpasswd)
+AM_CONDITIONAL(STATIC_VALIDATOR_PLAIN,        is_static_selected plain)
+AM_CONDITIONAL(STATIC_VALIDATOR_HTDIGEST,     is_static_selected htdigest)
+AM_CONDITIONAL(STATIC_VALIDATOR_FILE,         is_static_selected plain || is_static_selected htpasswd || is_static_selected htdigest)
+AM_CONDITIONAL(STATIC_VALIDATOR_AUTHLIST,     is_static_selected authlist)
+AM_CONDITIONAL(STATIC_BALANCER_ROUND_ROBIN,   is_static_selected round_robin)
+AM_CONDITIONAL(STATIC_BALANCER_IP_HASH,       is_static_selected ip_hash)
+AM_CONDITIONAL(STATIC_BALANCER_FAILOVER,      is_static_selected failover)
+AM_CONDITIONAL(STATIC_CRYPTOR_LIBSSL,         is_static_selected libssl)
+AM_CONDITIONAL(STATIC_RULE_DIRECTORY,         is_static_selected directory)
+AM_CONDITIONAL(STATIC_RULE_EXTENSIONS,        is_static_selected extensions)
+AM_CONDITIONAL(STATIC_RULE_REQUEST,           is_static_selected request)
+AM_CONDITIONAL(STATIC_RULE_HEADER,            is_static_selected header)
+AM_CONDITIONAL(STATIC_RULE_EXISTS,            is_static_selected exists)
+AM_CONDITIONAL(STATIC_RULE_FULL_PATH,         is_static_selected fullpath)
+AM_CONDITIONAL(STATIC_RULE_BIND,              is_static_selected bind)
+AM_CONDITIONAL(STATIC_RULE_TLS,               is_static_selected tls)
+AM_CONDITIONAL(STATIC_RULE_METHOD,            is_static_selected method)
+AM_CONDITIONAL(STATIC_RULE_FROM,              is_static_selected from)
+AM_CONDITIONAL(STATIC_RULE_GEOIP,             is_static_selected geoip)
+AM_CONDITIONAL(STATIC_RULE_URL_ARG,           is_static_selected url_arg)
+AM_CONDITIONAL(STATIC_VRULE_OR,               is_static_selected v_or)
+AM_CONDITIONAL(STATIC_VRULE_WILDCARD,         is_static_selected wildcard)
+AM_CONDITIONAL(STATIC_VRULE_REHOST,           is_static_selected rehost)
+AM_CONDITIONAL(STATIC_VRULE_TARGET_IP,        is_static_selected target_ip)
+AM_CONDITIONAL(STATIC_GEN_EVHOST,             is_static_selected evhost)
+AM_CONDITIONAL(STATIC_POST_TRACK,             is_static_selected post_track)
+AM_CONDITIONAL(STATIC_POST_REPORT,            is_static_selected post_report)
+AM_CONDITIONAL(STATIC_COLLECTOR_RRD,          is_static_selected rrd)
+AM_CONDITIONAL(STATIC_RULE_NOT,               is_static_selected not)
+AM_CONDITIONAL(STATIC_RULE_AND,               is_static_selected and)
+AM_CONDITIONAL(STATIC_RULE_OR,                is_static_selected or)
 
-AC_OUTPUT([
-Makefile
-cget/Makefile
-cherokee-config
-cherokee.pc
-cherokee.spec
-org.cherokee.webserver.plist
-cherokee/Makefile
-contrib/Makefile
-icons/Makefile
-m4/Makefile
-qa/Makefile
-doc/Makefile
-themes/Makefile
-themes/default/Makefile
-themes/firefox3/Makefile
-themes/white/Makefile
-themes/plain/Makefile
-packages/Makefile
-packages/osx/Makefile
-packages/osx/Info.plist
-packages/osx/Description.plist
-www/Makefile
-dbslayer/Makefile
-admin/Makefile
-admin/icons/Makefile
-admin/plugins/Makefile
-admin/wizards/Makefile
-admin/static/Makefile
-admin/static/js/Makefile
-admin/static/css/Makefile
-admin/static/images/Makefile
-admin/static/images/flags/Makefile
-admin/static/images/wizards/Makefile
-admin/static/images/other/Makefile
-admin/CTK/Makefile
-admin/CTK/CTK/Makefile
-admin/CTK/static/css/Makefile
-admin/CTK/static/images/Makefile
-admin/CTK/static/js/Makefile
-admin/CTK/static/Makefile
-po/Makefile
-])
+dnl Expand configure directory variables to concrete paths for the
+dnl configured templates while leaving standard Makefile variable
+dnl references intact.
+cherokee_expand_path() {
+  cherokee_val="$1"
+  cherokee_iter=0
+  while test "$cherokee_iter" -lt 20; do
+    case "$cherokee_val" in
+      *'${'*)
+        cherokee_rest=${cherokee_val#*\$\{}
+        cherokee_name=${cherokee_rest%%\}*}
+        case "$cherokee_name" in
+          prefix|exec_prefix|bindir|sbindir|libdir|includedir|datadir|sysconfdir|localstatedir|docdir|localedir|datarootdir|runstatedir|PACKAGE_TARNAME|PACKAGE_NAME)
+            eval "cherokee_repl=\${$cherokee_name}"
+            cherokee_token='${'"$cherokee_name"'}'
+            cherokee_pre=${cherokee_val%%"$cherokee_token"*}
+            cherokee_post=${cherokee_val#*"$cherokee_token"}
+            cherokee_val="${cherokee_pre}${cherokee_repl}${cherokee_post}"
+            ;;
+          *) break ;;
+        esac
+        ;;
+      *) break ;;
+    esac
+    cherokee_iter=`expr $cherokee_iter + 1`
+  done
+  printf '%s' "$cherokee_val"
+}
+test "x$prefix" = xNONE && prefix=$ac_default_prefix
+test "x$exec_prefix" = xNONE && exec_prefix='${prefix}'
+AC_SUBST([CHEROKEE_PATH_PREFIX])
+AC_SUBST([CHEROKEE_PATH_EXEC_PREFIX])
+AC_SUBST([CHEROKEE_PATH_BINDIR])
+AC_SUBST([CHEROKEE_PATH_SBINDIR])
+AC_SUBST([CHEROKEE_PATH_LIBDIR])
+AC_SUBST([CHEROKEE_PATH_INCLUDEDIR])
+AC_SUBST([CHEROKEE_PATH_DATADIR])
+AC_SUBST([CHEROKEE_PATH_SYSCONFDIR])
+AC_SUBST([CHEROKEE_PATH_LOCALSTATEDIR])
+AC_SUBST([CHEROKEE_PATH_DOCDIR])
+AC_SUBST([CHEROKEE_PATH_LOCALEDIR])
+AC_SUBST([CHEROKEE_PATH_WWW_ROOT])
+AC_SUBST([CHEROKEE_PATH_CGI_ROOT])
+CHEROKEE_PATH_PREFIX=`cherokee_expand_path "$prefix"`
+CHEROKEE_PATH_EXEC_PREFIX=`cherokee_expand_path "$exec_prefix"`
+CHEROKEE_PATH_BINDIR=`cherokee_expand_path "$bindir"`
+CHEROKEE_PATH_SBINDIR=`cherokee_expand_path "$sbindir"`
+CHEROKEE_PATH_LIBDIR=`cherokee_expand_path "$libdir"`
+CHEROKEE_PATH_INCLUDEDIR=`cherokee_expand_path "$includedir"`
+CHEROKEE_PATH_DATADIR=`cherokee_expand_path "$datadir"`
+CHEROKEE_PATH_SYSCONFDIR=`cherokee_expand_path "$sysconfdir"`
+CHEROKEE_PATH_LOCALSTATEDIR=`cherokee_expand_path "$localstatedir"`
+CHEROKEE_PATH_DOCDIR=`cherokee_expand_path "$docdir"`
+CHEROKEE_PATH_LOCALEDIR=`cherokee_expand_path "$localedir"`
+CHEROKEE_PATH_WWW_ROOT=`cherokee_expand_path "$WWW_ROOT"`
+CHEROKEE_PATH_CGI_ROOT=`cherokee_expand_path "$CGI_ROOT"`
+
+dnl
+dnl Public configuration header (installed cherokee-config.h)
+dnl
+CHEROKEE_PUBLIC_CONFIG_DEFINES=""
+public_config_macros="_ALL_SOURCE _COSMO_SOURCE _DARWIN_C_SOURCE _GNU_SOURCE _HPUX_ALT_XOPEN_SOCKET_API _MINIX _NETBSD_SOURCE _OPENBSD_SOURCE _POSIX_1_SOURCE _POSIX_PTHREAD_SEMANTICS _TANDEM_SOURCE __EXTENSIONS__ HAVE_ARPA_INET_H HAVE_DLFCN_H HAVE_ENDIAN_H HAVE_FCNTL_H HAVE_GRP_H HAVE_INLINE HAVE_INTTYPES_H HAVE_MACHINE_ENDIAN_H HAVE_MALLOC HAVE_NETINET_IN_H HAVE_PTHREAD HAVE_PTHREAD_H HAVE_PTHREAD_MUTEXATTR_SETKIND_NP HAVE_PTHREAD_MUTEXATTR_SETTYPE HAVE_PWD_H HAVE_SCHED_H HAVE_SCHED_YIELD HAVE_SOCKADDR_IN6 HAVE_SOCKADDR_UN HAVE_STDINT_H HAVE_STRCASESTR HAVE_STRLCAT HAVE_STRNSTR HAVE_STRSEP HAVE_SYS_ENDIAN_H HAVE_SYS_FCNTL_H HAVE_SYS_ISA_DEFS_H HAVE_SYS_MACHINE_H HAVE_SYS_SOCKET_H HAVE_SYS_TIME_H HAVE_SYS_UIO_H HAVE_SYS_VARARGS HAVE_VA_LIST_AS_ARRAY"
+for public_macro in $public_config_macros; do
+  public_line=$(awk -v m="$public_macro" '$1 == "#define" && $2 == m { line = $0 } END { if (line != "") print line }' confdefs.h)
+  if test -n "$public_line"; then
+    CHEROKEE_PUBLIC_CONFIG_DEFINES="${CHEROKEE_PUBLIC_CONFIG_DEFINES}
+$public_line"
+  fi
+done
+AC_SUBST([CHEROKEE_PUBLIC_CONFIG_DEFINES])
+
+if test "$ac_cv_sizeof_off_t" = "$ac_cv_sizeof_unsigned_long_long"; then
+  CHEROKEE_PUBLIC_FMT_OFFSET="%llu"
+  CHEROKEE_PUBLIC_FMT_OFFSET_HEX="%llx"
+  CHEROKEE_PUBLIC_CST_OFFSET="unsigned long long"
+elif test "$ac_cv_sizeof_off_t" = "$ac_cv_sizeof_unsigned_long"; then
+  CHEROKEE_PUBLIC_FMT_OFFSET="%lu"
+  CHEROKEE_PUBLIC_FMT_OFFSET_HEX="%lx"
+  CHEROKEE_PUBLIC_CST_OFFSET="unsigned long"
+else
+  AC_MSG_ERROR([unable to determine an output format for off_t])
+fi
+
+if test "$ac_cv_sizeof_size_t" = "$ac_cv_sizeof_unsigned_int"; then
+  CHEROKEE_PUBLIC_FMT_SIZE="%d"
+  CHEROKEE_PUBLIC_FMT_SIZE_HEX="%x"
+  CHEROKEE_PUBLIC_CST_SIZE="unsigned int"
+elif test "$ac_cv_sizeof_size_t" = "$ac_cv_sizeof_unsigned_long_long"; then
+  CHEROKEE_PUBLIC_FMT_SIZE="%llu"
+  CHEROKEE_PUBLIC_FMT_SIZE_HEX="%llx"
+  CHEROKEE_PUBLIC_CST_SIZE="unsigned long long"
+elif test "$ac_cv_sizeof_size_t" = "$ac_cv_sizeof_unsigned_long"; then
+  CHEROKEE_PUBLIC_FMT_SIZE="%lu"
+  CHEROKEE_PUBLIC_FMT_SIZE_HEX="%lx"
+  CHEROKEE_PUBLIC_CST_SIZE="unsigned long"
+else
+  AC_MSG_ERROR([unable to determine an output format for size_t])
+fi
+AC_SUBST([CHEROKEE_PUBLIC_FMT_OFFSET])
+AC_SUBST([CHEROKEE_PUBLIC_FMT_OFFSET_HEX])
+AC_SUBST([CHEROKEE_PUBLIC_CST_OFFSET])
+AC_SUBST([CHEROKEE_PUBLIC_FMT_SIZE])
+AC_SUBST([CHEROKEE_PUBLIC_FMT_SIZE_HEX])
+AC_SUBST([CHEROKEE_PUBLIC_CST_SIZE])
+
+AC_CONFIG_FILES([Makefile
+                 admin/CTK/CTK/Makefile
+                 admin/CTK/CTK-run
+                 admin/CTK/Makefile
+                 admin/CTK/static/Makefile
+                 admin/CTK/static/css/Makefile
+                 admin/CTK/static/images/Makefile
+                 admin/CTK/static/js/Makefile
+                 admin/Makefile
+                 admin/icons/Makefile
+                 admin/plugins/Makefile
+                 admin/static/Makefile
+                 admin/static/css/Makefile
+                 admin/static/images/Makefile
+                 admin/static/images/flags/Makefile
+                 admin/static/images/other/Makefile
+                 admin/static/images/wizards/Makefile
+                 admin/static/js/Makefile
+                 admin/wizards/Makefile
+                 admin/configured.py
+                 cget/Makefile
+                 cherokee-config
+                 cherokee.pc
+                 cherokee.spec
+                 cherokee/cherokee-config.h
+                 cherokee/Makefile
+                 constants.h
+                 cherokee.conf.sample
+                 performance.conf.sample
+                 http-cherokee.xml
+                 contrib/Makefile
+                 contrib/cherokee_init-script
+                 contrib/cherokee_upstart-script
+                 dbslayer/Makefile
+                 doc/Makefile
+                 icons/Makefile
+                 m4/Makefile
+                 org.cherokee.webserver.plist
+                 packages/Makefile
+                 packages/osx/Description.plist
+                 packages/osx/Info.plist
+                 packages/osx/Makefile
+                 po/Makefile
+                 po/admin/Makefile.in
+                 qa/Makefile
+                 qa/conf.py
+                 themes/Makefile
+                 themes/default/Makefile
+                 themes/firefox3/Makefile
+                 themes/plain/Makefile
+                 themes/white/Makefile
+                 www/Makefile])
+AC_OUTPUT
 
 
 methods=""
@@ -1654,41 +2514,51 @@ else
 	crypt_type="no"
 fi
 
-echo
-echo ============================
-echo "Install prefix        $prefix"
-echo "CFLAGS                $CFLAGS"
-echo "trace                 $enable_trace"
-echo "backtracing           $enable_backtraces"
-echo "sendfile()            $with_sendfile_support"
-echo "IPv6 support          $have_ipv6"
+static_summary=`printf '%s' "$selected_static_modules" | sed -e 's/^ *//' -e 's/ *$//'`
+if test "x$select_all_static" = "xyes"; then
+  static_summary="all"
+elif test -z "$static_summary"; then
+  static_summary="none"
+fi
+
+printf '\n============================\n'
+printf 'Install prefix        %s\n' "$prefix"
+printf 'CFLAGS                %s\n' "$CFLAGS"
+printf 'trace                 %s\n' "$enable_trace"
+printf 'backtracing           %s\n' "$enable_backtraces"
+printf 'sendfile()            %s\n' "$with_sendfile_support"
+printf 'IPv6 support          %s\n' "$have_ipv6"
 i=1
 for m in $methods; do
-	echo "Polling method $i      $m"
+	printf 'Polling method %s      %s\n' "$i" "$m"
 	i=`expr $i + 1`
 done
-echo "Threading support     $have_pthread"
-echo "OpenSSL support       $have_openssl"
-echo "PCRE library          $have_pcre"
-echo "Compatible PAM        $have_pam"
-echo "Python                $have_python"
-echo "LDAP                  $have_ldap"
-echo "MySQL                 $have_mysql"
-echo "GeoIP                 $have_geoip"
-echo "FFMpeg                $have_ffmpeg"
-echo "ZeroMQ                $have_zmq"
-echo "libxml                $have_libxml2"
-echo "crypt support         $crypt_type"
+printf 'Threading support     %s\n' "$have_pthread"
+printf 'OpenSSL support       %s\n' "$have_openssl"
+printf 'PCRE library          %s\n' "$have_pcre"
+printf 'Compatible PAM        %s\n' "$have_pam"
+printf 'Python                %s (%s)\n' "$have_python" "$PYTHON"
+printf 'LDAP                  %s\n' "$have_ldap"
+printf 'MySQL                 %s\n' "$have_mysql"
+printf 'GeoIP                 %s\n' "$have_geoip"
+printf 'FFMpeg                %s\n' "$ffmpeg_summary"
+printf 'ZeroMQ                %s\n' "$have_zmq"
+printf 'libxml                %s\n' "$have_libxml2"
+printf 'zlib compression      %s\n' "$have_zlib"
+printf 'Brotli compression    %s\n' "$have_brotli"
+printf 'Zstandard compression %s\n' "$have_zstd"
+printf 'NLS support           %s\n' "$USE_NLS"
+printf 'Admin support         %s\n' "$wants_admin"
+printf 'Static modules        %s\n' "$static_summary"
+printf 'crypt support         %s\n' "$crypt_type"
 if test "x$is_beta" = "xyes"; then
-echo "Beta release          $PACKAGE_PATCH_VERSION"
+printf 'Beta release          %s\n' "$PACKAGE_PATCH_VERSION"
 fi
-echo
-eval eval echo "Installation dir      $bindir"
-echo ============================
-echo
+printf '\n'
+printf 'Installation dir      %s\n' "$CHEROKEE_PATH_BINDIR"
+printf '============================\n\n'
 if test "x$cherokeepath" != "x" ; then
-	echo Warning: You have an old copy of Cherokee at $cherokeepath.
-	echo
+	printf 'Warning: You have an old copy of Cherokee at %s.\n\n' "$cherokeepath"
 fi
 
 cat <<THEEND

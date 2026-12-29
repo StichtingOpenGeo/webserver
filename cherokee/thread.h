@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -68,7 +68,7 @@ typedef struct {
 
 	void                   *server;
 	cherokee_boolean_t      exit;
-	cherokee_boolean_t      ended;
+	cherokee_boolean_t      joined;
 
 	cuint_t                 conns_num;           /* open connections */
 	cuint_t                 conns_max;           /* max opened conns */
@@ -99,9 +99,11 @@ typedef struct {
 
 
 #ifdef HAVE_PTHREAD
-ret_t cherokee_thread_step_MULTI_THREAD  (cherokee_thread_t *thd, cherokee_boolean_t dont_block);
+ret_t cherokee_thread_step_MULTI_THREAD  (cherokee_thread_t *thd,
+                                           cherokee_boolean_t dont_block,
+                                           int                fdwatch_msecs);
 #else
-# define cherokee_thread_step_MULTI_THREAD(t,b) cherokee_thread_step_SINGLE_THREAD(t)
+# define cherokee_thread_step_MULTI_THREAD(t,b,m) cherokee_thread_step_SINGLE_THREAD(t)
 #endif
 ret_t cherokee_thread_step_SINGLE_THREAD (cherokee_thread_t *thd);
 

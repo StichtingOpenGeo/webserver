@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -235,6 +235,7 @@ cherokee_validator_ldap_new (cherokee_validator_ldap_t **ldap, cherokee_module_p
 
 	/* Init properties
 	 */
+	n->conn = NULL;
 	cherokee_buffer_init (&n->filter);
 
 	/* Connect to the LDAP server
@@ -254,10 +255,12 @@ cherokee_validator_ldap_free (cherokee_validator_ldap_t *ldap)
 {
 	cherokee_buffer_mrproper (&ldap->filter);
 
-	if (ldap->conn)
+	if (ldap->conn) {
 		ldap_unbind (ldap->conn);
+		ldap->conn = NULL;
+	}
 
-	return ret_ok;
+	return cherokee_validator_free_base (VALIDATOR(ldap));
 }
 
 
@@ -292,6 +295,7 @@ validate_dn (cherokee_validator_ldap_props_t *props, char *dn, char *password)
 	if (re != LDAP_SUCCESS)
 		goto error;
 
+	ldap_unbind_s (conn);
 	return ret_ok;
 
 error:
@@ -389,12 +393,15 @@ cherokee_validator_ldap_check (cherokee_validator_ldap_t *ldap,
 	/* Check that it's right
 	 */
 	ret = validate_dn (props, dn, conn->validator->passwd.buf);
+	ldap_memfree (dn);
 	if (ret != ret_ok)
 		return ret;
 
-	/* Disconnect from the LDAP server
+	/* Disconnect from the LDAP server. The handle is released
+	 * even if the unbind fails, so it must not be used again.
 	 */
 	re = ldap_unbind_s (ldap->conn);
+	ldap->conn = NULL;
 	if (re != LDAP_SUCCESS)
 		return ret_error;
 

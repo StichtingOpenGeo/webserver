@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -183,7 +183,10 @@ cherokee_flcache_req_get_cached (cherokee_flcache_t    *flcache,
 	ret_t                        ret;
 	cherokee_avl_flcache_node_t *entry = NULL;
 
-	/* Check the cache
+	/* The AVL lookup enumerates the exact (request, query_string) group
+	 * under one read lock and scores variants with the shared
+	 * Accept-Encoding negotiator, falling back to a cached identity
+	 * entry when no encoded variant is acceptable.
 	 */
 	ret = cherokee_avl_flcache_get (&flcache->request_map, conn, &entry);
 	if ((ret != ret_ok) || (entry == NULL)) {

@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -169,9 +169,10 @@ static ret_t
 validate_crypt (cherokee_connection_t *conn, const char *crypted)
 {
 	ret_t ret;
-	char  salt[CRYPT_SALT_LENGTH];
+	char  salt[CRYPT_SALT_LENGTH + 1];
 
 	memcpy (salt, crypted, CRYPT_SALT_LENGTH);
+	salt[CRYPT_SALT_LENGTH] = '\0';
 	ret = check_crypt (conn->validator->passwd.buf, salt, crypted);
 
 	return ret;

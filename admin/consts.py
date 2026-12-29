@@ -5,7 +5,7 @@
 # Authors:
 #      Alvaro Lopez Ortega <alvaro@alobbs.com>
 #
-# Copyright (C) 2001-2014 Alvaro Lopez Ortega
+# Copyright (C) 2001-2026 Alvaro Lopez Ortega
 #
 # This program is free software; you can redistribute it and/or
 # modify it under the terms of version 2 of the GNU General Public
@@ -123,7 +123,9 @@ SOURCE_TYPES = [
 
 ENCODERS = [
     ('gzip',     N_('GZip')),
-    ('deflate',  N_('Deflate'))
+    ('deflate',  N_('Deflate')),
+    ('brotli',   N_('Brotli')),
+    ('zstd',     N_('Zstandard'))
 ]
 
 THREAD_POLICY = [
@@ -258,6 +260,15 @@ CACHING_OPTIONS = [
     ('private',  N_('Private')),
     ('no-cache', N_('No Cache'))
 ]
+
+BROTLI_QUALITY_LEVELS = [('', N_('Default'))] + \
+                        [(str(n), str(n)) for n in range(0, 12)]
+
+BROTLI_LGWIN_LEVELS = [('', N_('Default'))] + \
+                      [(str(n), str(n)) for n in range(10, 25)]
+
+ZSTD_LEVELS = [('', N_('Default'))] + \
+              [(str(n), str(n)) for n in range(1, 23)]
 
 COMPRESSION_LEVELS = [
     ('',  N_('Default')),

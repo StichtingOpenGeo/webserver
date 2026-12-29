@@ -56,6 +56,7 @@ class Test (TestCollection):
         self.name = "Connection Timeouts Applied"
         self.conf = CONF
         self.proxy_suitable = True
+        self.wrapper_sensitive = True
         self.filenames = {DIR: [],
                           DIR_RULE: []}
 
@@ -75,7 +76,7 @@ class Test (TestCollection):
                 # Write the new script files
                 filename = 'test-%i-seconds.cgi' % script_runtime
                 code = CGI_CODE % dict(runtime=script_runtime, content=CONTENT)
-                self.WriteFile (self.local_dirs[dir], filename, 0755, code)
+                self.WriteFile (self.local_dirs[dir], filename, 0o755, code)
                 self.filenames[dir].append(filename)
 
                 obj = self.Add (TestEntry (dir,

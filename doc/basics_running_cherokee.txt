@@ -1,7 +1,7 @@
-== link:index.html[Index] -> link:basics.html[Getting started]
+= Running Cherokee
 
-Running Cherokee
-----------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:basics.html[Getting started]
 
 There are several ways you can run Cherokee:
 
@@ -17,12 +17,12 @@ There are several ways you can run Cherokee:
   actually launched when Cherokee is automatically started.
 
 . Stand alone instance: Cherokee supports a series of parameters to
-  launch it from the command line. Refer to the the appropriate
+  launch it from the command line. Refer to the appropriate
   documentation section about
   link:other_bundle_cherokee-worker.html[`cherokee-worker`] to see the
   complete list of optional arguments.
 
-. Cherokee-Admin: The administration web interface allows you to
+. cherokee-admin: The administration web interface allows you to
   configure and launch Cherokee. This is probably where you want to
   start if you have just installed the web server. Launch the
   link:other_bundle_cherokee-admin.html[`cherokee-admin`] process and follow

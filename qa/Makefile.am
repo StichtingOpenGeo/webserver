@@ -1,21 +1,8 @@
-SUFFIXES = .py.pre .py
-
-.py.pre.py:
-	sed -e "s|%sysconfdir%|${sysconfdir}|g; s|%sbindir%|${sbindir}|g; s|%docdir%|${docdir}|g; s|%prefix%|${prefix}|g; s|%localstatedir%|${localstatedir}|g; s|%libdir%|${libdir}|g; s|%wwwroot%|${WWW_ROOT}|g; s|%cgiroot%|${CGI_ROOT}|g; s|%version%|${PACKAGE_VERSION}|g; s|%phpcgi%|${PHPCGI}|g; s|%datadir%|${datadir}|g; s|%localedir%|${localedir}|g" $< > $@
-
-PY_PRE = \
-conf.py.pre
-
-PYS = \
-$(PY_PRE:.py.pre=.py)
-
 DISTCLEANFILES = \
-$(PYS)
-
-all-local: $(PYS)
+conf.py
 
 EXTRA_DIST = \
-$(PY_PRE) \
+conf.py.in \
 base.py \
 util.py \
 help.py \
@@ -331,24 +318,235 @@ run-tests.py \
 308-HandlerErrorXSS.py \
 309-CGIHeaders.py \
 310-Authorization-empty.py \
-311-Authorization-empty.py
+311-Authorization-empty.py \
+312-If-Range3.py \
+313-If-Range4.py \
+314-If-Range5.py \
+315-Post-Chunked-Overflow.py \
+316-Post-Chunked-Split.py \
+317-Post-Chunked-EOF.py \
+318-PostLimit-Chunked-Ok.py \
+319-PostLimit-Chunked-Exceeded.py \
+320-PostLimit-Chunked-Multiple.py \
+321-PostLimit-Chunked-Huge.py \
+322-TLS-Defaults.py \
+323-TLS-SNI.py \
+324-TLS-ClientCerts.py \
+325-TLS-Config.py \
+326-TLS-ClientHello.py \
+327-TLS-Handshake-Robustness.py \
+328-TLS-Handshake-Timeout.py \
+329-TLS-Renegotiation.py \
+330-TLS-Backpressure.py \
+331-TLS-CertBoundaries.py \
+332-TLS-Server-Restart.py \
+333-HSTS-Redirect.py \
+334-OnlySecure.py \
+335-TLS-Session-Reuse.py \
+336-TLS-Log-Tokens.py \
+337-TLS-Connection-Info.py \
+338-TLS-Handshake-Errors.py \
+339-Proxy-TLS.py \
+340-Proxy-TLS-Failures.py \
+341-SCGI-TLS.py \
+342-TLS-ALPN.py \
+343-TLS-OCSP.py \
+344-TLS-OCSP-Failures.py \
+345-TLS-Ticket-Keys.py \
+346-TLS-Ticket-Key-Errors.py \
+347-TLS-Key-Password.py \
+348-TLS-Certificate-Diagnostics.py \
+349-TLS-Graceful-Reload.py \
+350-Wrapper-Support.py \
+351-Digest-Malformed.py \
+352-Dirlist-Large-Header.py \
+353-Dirlist-Path-Escape.py \
+354-Location-Escape.py \
+355-EVHost-MD5.py \
+356-EVHost-No-Host.py \
+357-Proxy-Chunked.py \
+358-Chunked-Bad-Framing.py \
+359-TLS-Groups-SecurityLevel.py \
+360-Streaming-Range.py \
+361-Streaming-Seek.py \
+362-Streaming-Shaping.py \
+363-Streaming-Probe.py \
+364-Streaming-Config.py \
+365-Range-Gzip.py \
+366-Invalid-Encoder-Level.py \
+367-Gzip-Multichunk.py \
+368-Deflate-CGI-Keepalive.py \
+369-Slow-CGI-Gzip.py \
+370-Compression-Empty.py \
+371-Tiny-Gzip.py \
+372-Accept-Encoding-Negotiation.py \
+373-Vary-Matrix.py \
+374-Flcache-Negotiation.py \
+375-Flcache-Concurrent.py \
+376-Brotli-Encoding.py \
+377-Brotli-Negotiation.py \
+378-Brotli-Invalid-Config.py \
+379-Brotli-Flcache.py \
+380-Zstd-Encoding.py \
+381-Zstd-Invalid-Config.py \
+382-Multi-Encoder-Priority.py \
+383-Zstd-Flcache.py \
+384-Proxy-Vary-Matrix.py \
+385-Streaming-No-Encoding.py \
+386-Duplicate-Accept-Encoding-Consumers.py \
+387-Slow-CGI-Brotli-Zstd.py \
+http_backend.py \
+media_helpers.py \
+tls_backend.py \
+tls_helpers.py \
+ocsp_helpers.py \
+wrappers.py \
+tools/stability.py \
+tools/compress_bench.py \
+tools/test_build.py \
+tools/test_runner.py \
+tools/test_stability.py \
+openssl.cnf \
+ca-sign.cnf \
+dh2048.pem \
+int.ext \
+leaf.ext \
+client.ext
 
 if USE_OPENSSL
-ssl-keys/set-1.pem: ssl-keys/set-1.key openssl.cnf
-	@OPENSSL_BIN@ req -batch -config openssl.cnf -new -x509 -key ssl-keys/set-1.key -out ssl-keys/set-1.pem -days 1095
+if HAVE_OPENSSL_BIN
+ssl-keys/set-1.pem: ssl-keys/set-1.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -x509 -key ssl-keys/set-1.key -out ssl-keys/set-1.pem -days 1095
 ssl-keys/set-1.key:
 	mkdir -p ssl-keys
 	@OPENSSL_BIN@ genrsa -out ssl-keys/set-1.key 2048
-test-ssl: ssl-keys/set-1.pem
-	./run-tests.py -s
-test: test-non-ssl test-ssl
+ssl-keys/set-2.pem: ssl-keys/set-2.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -x509 -key ssl-keys/set-2.key -out ssl-keys/set-2.pem -days 1095 -subj "/CN=second.local"
+ssl-keys/set-2.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/set-2.key 2048
+ssl-keys/ca.pem: ssl-keys/ca.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -x509 -key ssl-keys/ca.key -out ssl-keys/ca.pem -days 1095 -subj "/CN=Cherokee QA CA"
+ssl-keys/ca.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/ca.key 2048
+ssl-keys/client.csr: ssl-keys/client.key
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/client.key -out ssl-keys/client.csr -subj "/CN=cherokee-qa-client"
+ssl-keys/client.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/client.key 2048
+ssl-keys/client.pem: ssl-keys/client.csr ssl-keys/ca.pem ssl-keys/ca.key
+	@OPENSSL_BIN@ x509 -req -in ssl-keys/client.csr -CA ssl-keys/ca.pem -CAkey ssl-keys/ca.key -set_serial 2 -out ssl-keys/client.pem -days 1095
+ssl-keys/int.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/int.key 2048
+ssl-keys/int.csr: ssl-keys/int.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/int.key -out ssl-keys/int.csr -subj "/CN=Cherokee QA Intermediate CA"
+ssl-keys/int.pem: ssl-keys/int.csr ssl-keys/ca.pem ssl-keys/ca.key $(srcdir)/int.ext
+	@OPENSSL_BIN@ x509 -req -in ssl-keys/int.csr -CA ssl-keys/ca.pem -CAkey ssl-keys/ca.key -set_serial 10 -extfile $(srcdir)/int.ext -out ssl-keys/int.pem -days 1095
+ssl-keys/chain.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/chain.key 2048
+ssl-keys/chain.csr: ssl-keys/chain.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/chain.key -out ssl-keys/chain.csr -subj "/CN=localhost"
+ssl-keys/chain.pem: ssl-keys/chain.csr ssl-keys/int.pem ssl-keys/int.key $(srcdir)/leaf.ext
+	@OPENSSL_BIN@ x509 -req -in ssl-keys/chain.csr -CA ssl-keys/int.pem -CAkey ssl-keys/int.key -set_serial 20 -extfile $(srcdir)/leaf.ext -out ssl-keys/chain.pem -days 1095
+ssl-keys/chain-full.pem: ssl-keys/chain.pem ssl-keys/int.pem
+	cat ssl-keys/chain.pem ssl-keys/int.pem > ssl-keys/chain-full.pem
+ssl-keys/int-client.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/int-client.key 2048
+ssl-keys/int-client.csr: ssl-keys/int-client.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/int-client.key -out ssl-keys/int-client.csr -subj "/CN=cherokee-qa-int-client"
+ssl-keys/int-client.pem: ssl-keys/int-client.csr ssl-keys/int.pem ssl-keys/int.key $(srcdir)/client.ext
+	@OPENSSL_BIN@ x509 -req -in ssl-keys/int-client.csr -CA ssl-keys/int.pem -CAkey ssl-keys/int.key -set_serial 21 -extfile $(srcdir)/client.ext -out ssl-keys/int-client.pem -days 1095
+ssl-keys/int-client-full.pem: ssl-keys/int-client.pem ssl-keys/int.pem
+	cat ssl-keys/int-client.pem ssl-keys/int.pem > ssl-keys/int-client-full.pem
+ssl-keys/corrupt.pem:
+	mkdir -p ssl-keys
+	printf '%s\n' '-----BEGIN CERTIFICATE-----' 'not base64' '-----END CERTIFICATE-----' > ssl-keys/corrupt.pem
+ssl-keys/dh2048.pem: $(srcdir)/dh2048.pem
+	mkdir -p ssl-keys
+	cp $(srcdir)/dh2048.pem ssl-keys/dh2048.pem
+ssl-keys/expired.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/expired.key 2048
+ssl-keys/expired.csr: ssl-keys/expired.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/expired.key -out ssl-keys/expired.csr -subj "/CN=expired.local"
+ssl-keys/expired.pem: ssl-keys/expired.csr ssl-keys/ca.pem ssl-keys/ca.key $(srcdir)/ca-sign.cnf
+	rm -rf ssl-keys/expired.d
+	mkdir -p ssl-keys/expired.d/newcerts
+	touch ssl-keys/expired.d/index.txt
+	echo 30 > ssl-keys/expired.d/serial
+	@OPENSSL_BIN@ ca -batch -config $(srcdir)/ca-sign.cnf -name expired_ca -in ssl-keys/expired.csr -startdate 20200101000000Z -enddate 20210101000000Z -notext -out ssl-keys/expired.pem
+ssl-keys/future.key:
+	mkdir -p ssl-keys
+	@OPENSSL_BIN@ genrsa -out ssl-keys/future.key 2048
+ssl-keys/future.csr: ssl-keys/future.key $(srcdir)/openssl.cnf
+	@OPENSSL_BIN@ req -batch -config $(srcdir)/openssl.cnf -new -key ssl-keys/future.key -out ssl-keys/future.csr -subj "/CN=future.local"
+ssl-keys/future.pem: ssl-keys/future.csr ssl-keys/ca.pem ssl-keys/ca.key $(srcdir)/ca-sign.cnf
+	rm -rf ssl-keys/future.d
+	mkdir -p ssl-keys/future.d/newcerts
+	touch ssl-keys/future.d/index.txt
+	echo 31 > ssl-keys/future.d/serial
+	@OPENSSL_BIN@ ca -batch -config $(srcdir)/ca-sign.cnf -name future_ca -in ssl-keys/future.csr -startdate 20350101000000Z -enddate 20350201000000Z -notext -out ssl-keys/future.pem
+ssl-keys/encrypted.key: ssl-keys/set-1.key
+	@OPENSSL_BIN@ rsa -in ssl-keys/set-1.key -aes256 -passout pass:cherokee-qa-tls -out ssl-keys/encrypted.key
 
-DISTCLEANFILES += ssl-keys/set-1.pem ssl-keys/set-1.key
+QA_SSL_FIXTURES = ssl-keys/set-1.pem ssl-keys/set-2.pem ssl-keys/ca.pem \
+	ssl-keys/client.pem ssl-keys/int.pem ssl-keys/chain.pem \
+	ssl-keys/chain-full.pem ssl-keys/int-client.pem \
+	ssl-keys/int-client-full.pem ssl-keys/expired.pem \
+	ssl-keys/future.pem ssl-keys/encrypted.key ssl-keys/corrupt.pem \
+	ssl-keys/dh2048.pem
 
+test-ssl: $(QA_SSL_FIXTURES)
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/run-tests.py -s
+test: test-non-ssl test-ssl test-tools
+
+stress: $(QA_SSL_FIXTURES)
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/stability.py
+
+DISTCLEANFILES += ssl-keys/set-1.pem ssl-keys/set-1.key ssl-keys/set-2.pem ssl-keys/set-2.key ssl-keys/ca.pem ssl-keys/ca.key ssl-keys/client.pem ssl-keys/client.key ssl-keys/client.csr
+DISTCLEANFILES += ssl-keys/int.pem ssl-keys/int.key ssl-keys/int.csr \
+	ssl-keys/chain.pem ssl-keys/chain-full.pem ssl-keys/chain.key ssl-keys/chain.csr \
+	ssl-keys/int-client.pem ssl-keys/int-client-full.pem ssl-keys/int-client.key \
+	ssl-keys/int-client.csr \
+	ssl-keys/expired.pem ssl-keys/expired.key ssl-keys/expired.csr \
+	ssl-keys/future.pem ssl-keys/future.key ssl-keys/future.csr \
+	ssl-keys/encrypted.key ssl-keys/corrupt.pem ssl-keys/dh2048.pem
 else
-test: test-non-ssl
+test-ssl:
+	@echo "Skipping SSL tests: OpenSSL command-line tool (openssl) not found"
+test: test-non-ssl test-ssl test-tools
+
+stress:
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/stability.py --scenarios http,chunked,failures
+endif
+else
+test-ssl:
+	@echo "Skipping SSL tests: OpenSSL support is not available"
+test: test-non-ssl test-tools
+
+stress:
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/stability.py --scenarios http,chunked,failures
 endif
 
+.PHONY: test test-ssl test-non-ssl test-tools test-build stress check-local
+test-tools: test-build
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/test_stability.py
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/test_runner.py
+
+test-build:
+	CHEROKEE_BUILD_DIR="$(abs_top_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/tools/test_build.py
+
 test-non-ssl:
-	python -m compileall .
-	./run-tests.py
+	$(PYTHON) -B -c "import glob,os,sys; [compile(open(f,'rb').read(),f,'exec') for f in glob.glob(os.path.join(sys.argv[1],'*.py')) + glob.glob(os.path.join(sys.argv[1],'tools','*.py'))]" $(srcdir)
+	CHEROKEE_QA_BUILD_DIR="$(abs_builddir)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/run-tests.py
+
+check-local: test-tools
+
+clean-local:
+	find . -type f -name "*.pyc" -exec rm -f {} \;
+	rm -rf ssl-keys/expired.d ssl-keys/future.d
+	find . -type d -name "__pycache__" -exec rm -rf {} +

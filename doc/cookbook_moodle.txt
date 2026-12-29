@@ -1,13 +1,11 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee: 1.2.0
-* Moodle   2.0
-* 2011/02/23
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Moodle
 
-Cookbook: Setting up Moodle
----------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for Moodle 2.0 with Cherokee 1.2 in 2011. Kept
+for reference; it has not been verified against later Moodle releases.
 
 Running link:http://moodle.org/[Moodle] on Cherokee is easy to
 do. Since Moodle has relatively high requirements (1GB RAM is
@@ -21,19 +19,12 @@ requirements] at Moodle's site. Don't worry about this point. The
 installer will detail exactly what are the missing modules, soy you
 can install whatever you need during that part of the process.
 
-Cherokee can be configured in a breeze thanks to the Cherokee
-Market. After deploying it automatically you can feel free to manually
-tune whatever parameters you see fit, but no more intervention is
-really needed.
-
 [[manual_configuration]]
-Setting up Moodle manually
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Setting up Moodle
 
-Using the Market is the recommended option to set up Moodle on
-Cherokee. However, should you wish to do it manually you will just
-need PHP support correctly configured in Cherokee. Please refer to the
-PHP Wizard or to the pertaining documentation section about
+Setting up Moodle on Cherokee requires nothing more than PHP support
+correctly configured in Cherokee. Please refer to the PHP Wizard or to
+the documentation section about
 link:cookbook_php.html[setting up PHP] in case you don't have it
 available for some reason.
 
@@ -48,8 +39,7 @@ Server`.
 image::media/images/cookbook_moodle_document_root.png[Moodle settings]
 
 [[moodle]]
-Moodle manula steps
-~~~~~~~~~~~~~~~~~~~
+== Moodle manula steps
 
 Of course, you will need to download Moodle from the
 link:http://download.moodle.org/[download site] if you don't already

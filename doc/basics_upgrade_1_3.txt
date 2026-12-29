@@ -1,0 +1,105 @@
+= Upgrading from 1.2 to 1.3
+
+[role="breadcrumb"]
+link:index.html[Index] -> link:basics.html[Getting started] -> link:basics_upgrade.html[Upgrading Cherokee]
+
+Cherokee 1.3 is mostly a bug-fix and hardening release. The
+configuration format did not change: a 1.2 `cherokee.conf` loads as it
+is, and no upgrade script or admin pass is needed.
+
+[[changes]]
+== What changes for an existing server
+
+* The upload limit (`vserver!N!post_max_len`) is now also enforced on
+  chunked request bodies, not only on requests that carry a
+  `Content-Length`. A virtual server that already sets `post_max_len`
+  will start rejecting oversized chunked uploads with a 413. Leaving
+  the key unset keeps the limit disabled, which is the default.
+
+* Chunked request framing is validated strictly. A chunk-size line
+  without a hexadecimal size, a chunk whose data is not followed by
+  CRLF, or a final zero-size chunk without its CRLF terminator is now
+  rejected instead of being accepted or forwarded.
+
+* Chunked request bodies relayed by the HTTP reverse proxy handler are
+  forwarded to the back end with `Transfer-Encoding: chunked` and their
+  original chunk frames instead of being de-chunked behind a
+  `Content-Length` header. Back ends now see the framing the client
+  sent, and a keep-alive upstream connection stays in sync after a
+  chunked POST.
+
+* EVHost builds its document root from the request's `Host` header.
+  A request without a usable host name (an HTTP/1.0 request with no
+  `Host` header or an empty `Host` value) now falls back to the
+  virtual server's default document root instead of failing. An
+  HTTP/1.1 request without a non-empty `Host` header is still rejected
+  as a bad request before the document root is resolved.
+
+* SSLv2 and SSLv3 are always refused and TLS 1.0 and TLS 1.1 are
+  disabled by default. TLS 1.2 and TLS 1.3 are enabled. The server-wide
+  protocol policy is configured in `cherokee.conf` with
+  `server!tls!protocol!TLSv1`, `protocol!TLSv1_1`, `protocol!TLSv1_2`
+  and the new `protocol!TLSv1_3` key. The default cipher list no longer
+  includes 3DES, RC4, CBC-SHA1 or static RSA suites, and TLS 1.3 cipher
+  suites can be set with `server!tls!ciphersuites`.
+
+* Encrypted TLS private keys are no longer prompted for at startup.
+  Configure `vserver!N!ssl_certificate_key_password_file` with an
+  owner-only (0600) single-line password file; an encrypted key without
+  one now fails startup instead of waiting for a terminal. Startup also
+  logs warnings for group or world readable key files and for expired,
+  not yet valid, expiring-soon or chain-incomplete certificates; the
+  server still starts for those warnings.
+
+* On BSD and macOS the kqueue poller no longer re-activates idle
+  connections on stale readiness events, so connection timeouts work
+  as configured again.
+
+* HTTP/1.1 `Range` requests are handled correctly, and replies that
+  carry no body keep the connection alive as HTTP/1.1 requires.
+
+* Assorted crash, overflow and cross-site scripting fixes in the
+  request path and in cherokee-admin. The `NEWS` file lists the
+  user-visible ones.
+
+[[building]]
+== Building from source
+
+* The build, documentation and QA tooling now need Python 3.8 or
+  newer. Python 2 is only needed by `cherokee-admin`.
+
+* `./autogen.sh` needs autoconf 2.71 or newer, automake 1.11.2 or newer
+  and libtool 2.4.2 or newer, and it now runs libtoolize itself. Configure
+  selects and verifies ISO C11 itself, so `CFLAGS=-std=gnu11` overrides
+  are no longer needed.
+
+* Installed headers now include a minimal generated `cherokee-config.h`
+  and all headers they require. `make check` runs the deterministic
+  build, documentation, translation and tool checks; `make test` keeps
+  the full QA suite. Out-of-tree builds and `make distcheck` are
+  supported, and repeated `--enable-static-module=MODULE` options plus
+  exact `all` are validated by configure.
+
+* When no Python 2 interpreter is found, `cherokee-admin` is skipped
+  with a warning. Use `--with-admin-python=/path/to/python2` to point at
+  one, `--enable-admin` to make its absence an error, or
+  `--disable-admin` to skip it deliberately.
+
+* Partial admin installation remains while the Python 2 admin interface
+  awaits its port. `--disable-admin` gates the admin Python modules and
+  the `admin/static` tree, but the compiled `cherokee-admin` and
+  `cherokee-admin-launcher` programs, `CTK-run`, and the shared
+  `share/cherokee/admin` CTK/plugin/wizard/icon data are still installed.
+  Gating those remaining artifacts is deferred to the admin port.
+
+* Windows support code has been removed from the source tree.
+
+[[admin]]
+== cherokee-admin
+
+The admin interface still runs on Python 2 and is otherwise unchanged:
+start it as before and existing configuration files show up as they did
+in 1.2. If you no longer have Python 2, configure the server by editing
+`cherokee.conf`; the link:dev_cherokee.conf.html[cherokee.conf]
+reference documents the format, and the
+link:other_faq.html[FAQ] covers the common questions.

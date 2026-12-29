@@ -1,26 +1,26 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee 0.99.25
-* Symfony  1.2.9
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Symfony Framework
 
-Cookbook: Setting up Symfony Framework
---------------------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for Symfony 1.2 with Cherokee 0.99 in 2009.
+Kept for reference; it has not been verified against later Symfony
+releases.
+
 If you need to deploy a Symfony application with Cherokee, the
 configuration is trivial. You will find a `Wizard` that can be used
 both to deploy the application under a dedicated `Virtual Server` and
 under a web folder from one already existent.
 
 [[package_configuration]]
-Prepare your Symfony project
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Prepare your Symfony project
 The link:http://www.symfony-project.org/[Symfony Framework] is a PHP
 framework focused on building more secure, reliable, and modern Web
 2.0 applications.
 
 It is essential that Cherokee supports PHP before starting with this
-recipe. That should not be a problem since Cherokee-Admin provides a
+recipe. That should not be a problem since cherokee-admin provides a
 PHP configuration Wizard. However, you can follow the
 link:cookbook_php.html[setting up PHP] recipe for further hints on
 fine tuning this feature.
@@ -58,8 +58,7 @@ rules.
 
 
 [[wizard_configuration]]
-Configure Cherokee using the Wizard
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Configure Cherokee using the Wizard
 
 Launch cherokee-admin, and proceed to the
 link:config_virtual_servers.html[Virtual servers] section and either
@@ -89,8 +88,7 @@ adjust the redirection to the appropriate frontend.
 
 
 [[manual_configuration]]
-Configure Cherokee manually
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Configure Cherokee manually
 
 In case you are wondering, these are manual steps you would have to
 follow if you opted for not using the configuration Wizard.

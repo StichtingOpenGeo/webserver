@@ -1,7 +1,7 @@
-== link:index.html[Index] -> link:basics.html[Getting started] -> link:basics_installation.html[Installation]
+= Installation from GitHub
 
-Installation from GitHub
-------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:basics.html[Getting started] -> link:basics_installation.html[Installation]
 
 The latest, bleeding edge Cherokee release can always be retrieved via
 Git. Note that this is the development release and could very well be
@@ -33,41 +33,28 @@ sudo yum install git-core
 
 
 [[clone]]
-Cloning the sources
-~~~~~~~~~~~~~~~~~~~
+== Cloning the sources
 
 To take a copy of the sources for the first time from the repository, use this
 command:
 
 ----
-git clone --recursive git://github.com/cherokee/webserver cherokee
+git clone https://github.com/cherokee/webserver cherokee
 ----
-
-If you are on a system with a version of Git earlier than 1.6.5, then you
-will also need to manually update the Git submodules for this repository:
-
-----
-git clone git://github.com/cherokee/webserver cherokee
-cd cherokee
-git submodule update --init
-----
- 
 
 [[update]]
-Updating the sources
-~~~~~~~~~~~~~~~~~~~~
+== Updating the sources
 
-To update the source with latest changes, you use this command within your
+To update the source with the latest changes, run this command within your
 local repository:
 
 ----
-git pull -u
+git pull
 ----
 
 
 [[compile]]
-Compiling and installing
-~~~~~~~~~~~~~~~~~~~~~~~~
+== Compiling and installing
 
 Once you have downloaded the latest source from Git, you will need to
 follow the installation instructions for your specific platform.
@@ -82,6 +69,12 @@ repository:
 ----
 ./autogen.sh
 ----
+
+The bootstrap script needs Python 3.8 or newer (it regenerates the
+translation templates and the build glue), autoconf 2.71 or newer,
+automake 1.11.2 or newer and libtool 2.4.2 or newer. When building from
+Git you also want a C11 compiler and, if you need TLS, the OpenSSL
+headers. Configure selects and verifies ISO C11 itself.
 
 As optional parameters, you can specify any option you want passed
 to `./configure`. This way you can avoid issuing another command for

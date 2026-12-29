@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -73,6 +73,7 @@ typedef struct {
 	cherokee_sockaddr_t        client_addr;
 	socklen_t                  client_addr_len;
 	cherokee_socket_status_t   status;
+	cherokee_socket_status_t   blocking;
 	cherokee_socket_type_t     is_tls;
 	cherokee_cryptor_socket_t *cryptor;
 } cherokee_socket_t;
@@ -111,7 +112,6 @@ ret_t cherokee_socket_mrproper          (cherokee_socket_t *socket);
 ret_t cherokee_socket_clean             (cherokee_socket_t *socket);
 
 ret_t cherokee_socket_init_tls          (cherokee_socket_t *socket, cherokee_virtual_server_t *vserver, cherokee_connection_t *conn, cherokee_socket_status_t *blocking);
-ret_t cherokee_socket_init_client_tls   (cherokee_socket_t *socket, cherokee_buffer_t *host);
 
 ret_t cherokee_socket_close             (cherokee_socket_t *socket);
 ret_t cherokee_socket_shutdown          (cherokee_socket_t *socket, int how);

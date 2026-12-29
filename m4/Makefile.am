@@ -5,8 +5,9 @@ po.m4
 
 EXTRA_DIST = \
 $(GETTEXT) \
-libwww.m4 \
+pkg.m4 \
+cherokee_std.m4 \
+mysql.m4 \
 network.m4 \
 sendfile_samba.m4 \
-etr_socket_nsl.m4 \
 pwd_grp.m4

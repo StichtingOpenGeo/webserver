@@ -1,10 +1,7 @@
-== link:index.html[Index] -> link:other.html[Other information] -> link:other_bundle.html[Man pages]
-///////////////////////////////////////////////////////////////////
-Last checked: Cherokee 1.0.21b
-///////////////////////////////////////////////////////////////////
+= Man pages: cherokee
 
-Man pages: cherokee
--------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:other.html[Other information] -> link:other_bundle.html[Man pages]
 
 This command-line tool is the main Cherokee executable. It is used as
 a safety net to invoke `cherokee-worker` and to ensure it is always
@@ -21,7 +18,9 @@ This is the full information provided by the manpage.
        cherokee [options]
 
 *DESCRIPTION*::
-       `cherokee` is an extremely fast, flexible and embeddable web server.
+       `cherokee` is a lightweight, embeddable web server. This command launches
+       and supervises the worker process that does the actual work, restarting
+       it if it dies.
 
 *OPTIONS*::
        This command will launch the Cherokee webserver. It accepts the following options:

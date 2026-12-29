@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -1743,11 +1743,11 @@ cherokee_mkstemp (cherokee_buffer_t *buffer, int *fd)
 
 
 ret_t
-cherokee_mkdtemp (char *template)
+cherokee_mkdtemp (char *tmpl)
 {
 	char *re;
 
-	re = mkdtemp (template);
+	re = mkdtemp (tmpl);
 	if (unlikely (re == NULL)) {
 		return ret_error;
 	}
@@ -2401,15 +2401,16 @@ cherokee_find_exec_in_path (const char        *bin_name,
 ret_t
 cherokee_atoi (const char *str, int *ret_value)
 {
-	int tmp;
+	char *end;
+	long  tmp;
 
 	errno = 0;
-	tmp = strtol (str, NULL, 10);
-	if (errno != 0) {
+	tmp = strtol (str, &end, 10);
+	if ((errno != 0) || (end == str)) {
 		return ret_error;
 	}
 
-	*ret_value = tmp;
+	*ret_value = (int)tmp;
 	return ret_ok;
 }
 
@@ -2417,15 +2418,16 @@ cherokee_atoi (const char *str, int *ret_value)
 ret_t
 cherokee_atou (const char *str, cuint_t *ret_value)
 {
-	cuint_t tmp;
+	char         *end;
+	unsigned long tmp;
 
 	errno = 0;
-	tmp = strtoul (str, NULL, 10);
-	if (errno != 0) {
+	tmp = strtoul (str, &end, 10);
+	if ((errno != 0) || (end == str)) {
 		return ret_error;
 	}
 
-	*ret_value = tmp;
+	*ret_value = (cuint_t)tmp;
 	return ret_ok;
 }
 

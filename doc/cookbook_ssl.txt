@@ -1,14 +1,13 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
+= Cookbook: SSL, TLS and certificates
 
-Cookbook: SSL, TLS and certificates
------------------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
 
 This section answers some general questions and details the procedure
 to generate SSL keys.
 
 [[configure-vserver-ssl-certificates]]
-Configure vServer SSL Certificates
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Configure vServer SSL Certificates
 
 To start serving HTTPS traffic from Cherokee you will have to
 link:#ssl-support[enable SSL support] and obtain a
@@ -17,26 +16,57 @@ link:#self_sign[signed your own]). Ensure that the certificate files
 have the appropriate permissions for your OS and that you know the locations
 of the following:
 
-  . Signed Certificate file
+  . Signed Certificate file (concatenate any intermediate certificates here for a chain)
   . Private Key file used to generate CSR for the above
-  . CA List or Chain file (Optional, depending on signing authority of your certificate)
+  . CA List file (optional; trusted CA certificates for client certificate verification)
 
-All files should be generated using PEM-encoding.
+All files should be generated using PEM-encoding. Use RSA keys of at
+least 2048 bits and SHA-256 signatures; the older `CA.pl` example output
+below shows 1024-bit keys, which modern TLS clients reject.
 
 .Configuration
 
 Certificates are configured at the vServer level in the *Security* tab. *This
 means you must have a vServer setup that corresponds to your Certificate's
 security scope*. Enter the full paths for your Certificate and corresponding Private
-Key file. To add a certificate chain file to you CA List set *Client Certs. Request*
-to _Accept_ then put the full path to your chain file in the _CA List_ box.
+Key file. Intermediate certificates belong in the `Certificate` file itself:
+concatenate the server certificate and the intermediate chain there. The
+`CA List` is only for verifying client certificates and is required when
+*Client Certs. Request* is set to _Accept_ or _Require_.
 
 image::media/images/admin_vserver_security_ssl.png[Virtual Server - Security]
 
+.Encrypted keys and rotation
+
+If the private key is encrypted, set the virtual server key
+`ssl_certificate_key_password_file` to a single-line file holding the
+passphrase. The file must be a regular file accessible only by its
+owner (`chmod 0600` or stricter); Cherokee reads it at startup before
+chroot and setuid, loads the key and wipes the passphrase. An encrypted
+key without that setting fails startup with a clear error instead of
+prompting on a terminal. Never put the passphrase directly in the
+configuration or on a command line.
+
+Cherokee logs startup warnings for private key files that are group or
+world readable, certificates that are expired or not yet valid
+(including intermediate certificates), a leaf certificate expiring
+within 30 days, and certificate files that contain only the leaf of a
+CA-issued certificate without intermediates. Keep private keys at
+mode 0600 and append intermediates to the certificate file to keep
+startup quiet.
+These are warnings: the server still starts so the misconfiguration
+can be diagnosed.
+
+To rotate a certificate, key or CA list, replace the files and restart
+gracefully (SIGHUP to the `cherokee` launcher). A new worker reads the
+new TLS files before chroot and setuid while the old worker finishes
+its in-flight connections with the old ones. Check that a new key
+matches its certificate before reloading, since a worker that fails to
+start cannot serve.
+
 
 [[general]]
-General questions
-~~~~~~~~~~~~~~~~~
+== General questions
 
 .Can the same server provide HTTP and HTTPS?
 
@@ -91,13 +121,20 @@ presented with.
 [[hsts]]
 .Can clients be forced to use HTTPS?
 
-After enabling HTTP Strict Transport Security per Virtual Server, a client
-gets automatically redirected to HTTPS upon connection to HTTP. In principle
-this equals to the match rule "Is TLS/SSL" with an external redirection.
-Additionally HSTS adds the HTTP Header "Strict-Transport-Security" to a
-secure connection which informs the browser that all other content on
-the page must be accessed over HTTPS. The max-age options defines when the
-browser can check HTTP again.
+After enabling HTTP Strict Transport Security per Virtual Server, a plain
+HTTP request is answered with `308 Permanent Redirect` to the HTTPS URL on
+the TLS listener that serves the same interface. Unlike `301`, a `308`
+preserves the method and the request body, so a redirected `POST` is not
+silently turned into a `GET`. The `Only HTTPS` rule flag does the same
+redirect for the rules it marks.
+
+Secure connections then carry a `Strict-Transport-Security` header so the
+browser remembers to use HTTPS for the configured `max-age` (in seconds,
+a non-negative integer, one year by default). Two optional directives are
+supported: `includeSubDomains` (`hsts!subdomains`, on by default) covers
+every subdomain of the virtual server, and `preload` (`hsts!preload`, off
+by default) is required by the browser HSTS preload lists, which also
+expect `includeSubDomains` and a long `max-age`.
 
 [[ssl-support]]
 .How to enable the SSL support?
@@ -163,29 +200,79 @@ cat public.pem inter_ca_public.pem > chained.pem
 In order to make SSL more secure, Cherokee offers the following advanced
 options:
 
-  . The `Ciphers` field can be set up to to allow specific cipher suites,
-    making communication with the client bound to stronger ciphers.
-    We made the following the default:
-    `ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA384:
-     ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256:
-     ECDHE-RSA-RC4-SHA:ECDHE-RSA-AES256-SHA:
-     DHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-SHA256:
-     DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES128-SHA256:
-     DHE-RSA-AES256-SHA:DHE-RSA-AES128-SHA:RC4-SHA:
-     AES256-GCM-SHA384:AES256-SHA256:CAMELLIA256-SHA:
-     ECDHE-RSA-AES128-SHA:AES128-GCM-SHA256:AES128-SHA256:
-     AES128-SHA:CAMELLIA128-SHA`
+  . Security is enabled by default. Cherokee accepts TLS 1.2 and TLS 1.3
+    and refuses SSLv2, SSLv3, TLS 1.0 and TLS 1.1. Protocol versions are
+    configured server-wide in `cherokee.conf` with
+    `server!tls!protocol!TLSv1`, `protocol!TLSv1_1`, `protocol!TLSv1_2`
+    and `protocol!TLSv1_3`. TLS 1.3 cipher suites are configured with
+    `server!tls!ciphersuites`; the default is
+    `TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256`.
+    Key-exchange groups and the OpenSSL security level are configured
+    server-wide with `server!tls!groups` and
+    `server!tls!security_level`; leaving them unset uses the TLS library
+    defaults.
 
-  . In normal SSL communication the clients cipher suite preference
-    is respected. You may understand that if a client prefers a weak
-    cipher but supports a strong cipher, the strong cipher would never
-    be used. We have introduced the option `Server Preference` to
-    enforce our preference on the client and made this as the default.
-    Setting a custom order is possible using the `Ciphers` field.
+  . The per-virtual-server `Ciphers` field (`ssl_ciphers`) controls
+    TLS 1.2 and older cipher suites. The default list uses ECDHE and
+    authenticated encryption (AES-GCM or ChaCha20-Poly1305) and does not
+    include 3DES, RC4, CBC-SHA1 or static RSA suites:
++
+----
+ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:!aNULL:!eNULL:!EXPORT:!RC4:!DES:!3DES:!MD5:!PSK:!SRP:!DSS:!aECDH
+----
++
+    Setting a custom list is possible with the `Ciphers` field. An empty
+    value also falls back to this secure default list.
 
-  . To assist any server administrator, we have made the SSL settings
-    secure by default. Hence, use Server Preference, specified strong
-    ciphers and have disabled SSL compression.
+  . In normal SSL communication the client cipher suite preference is
+    respected. The `Server Preference` option
+    (`ssl_cipher_server_preference`, enabled by default) makes the
+    server's cipher order win over the client's. Setting a custom order
+    is possible using the `Ciphers` field.
+
+  . TLS compression (`ssl_compression`) is disabled by default. Modern
+    OpenSSL releases generally do not support TLS compression at all.
+
+  . Client certificate verification is controlled per virtual server by
+    `ssl_client_certs`: `skip` (default), `tolerate`, `accept` or
+    `require`. `accept` and `require` validate the chain and therefore
+    need `ssl_ca_list_file`; `require` fails startup if no CA list is
+    configured. `tolerate` requests a certificate but accepts any result.
+    `ssl_verify_depth` is a non-negative number (default 1).
+
+  . `ssl_dh_length` selects Diffie-Hellman parameters: empty or `0`
+    uses automatic selection on OpenSSL 1.1 and newer; `2048` and `4096`
+    select explicit parameters (optionally loaded from
+    `server!tls!dh_param2048` / `dh_param4096`; on OpenSSL 3.0 and newer
+    the ffdhe2048/ffdhe4096 group is used when no file is configured).
+    The old 512/1024-bit values are unsupported and fall back to
+    automatic selection with a warning. A TLS library built without DH
+    (`OPENSSL_NO_DH`) rejects configured `dh_param*` files and explicit
+    `2048`/`4096` lengths at startup; `512`/`1024` still warn and fall
+    back.
+
+  . Session resumption across a graceful restart needs a static ticket
+    key file (`server!tls!ticket_key_file`): each worker process
+    otherwise generates its own random keys, so tickets issued by the
+    old worker are not accepted by the new one. The file holds the raw
+    key bytes the TLS library expects (48 up to OpenSSL 3.1 and in
+    LibreSSL, 80 from OpenSSL 3.2; for example the output of
+    `openssl rand 48` or `openssl rand 80`), mode 0600.
+    `server!tls!ticket_key_generate` creates it when missing. The
+    ticket lifetime is `server!tls!session_timeout` seconds (default
+    300); both settings are server-wide, not per virtual server.
+
+  . OCSP stapling (`ssl_ocsp_stapling = 1`, off by default) makes the
+    server fetch an OCSP response for its certificate and staple it to
+    the TLS handshake, so clients do not have to contact the CA
+    themselves. The responder URI is read from the certificate AIA
+    extension; `ssl_ocsp_responder` overrides it with an `http://` URL
+    (HTTPS responders are not supported) and
+    `ssl_ocsp_stapling_timeout` bounds one request (default 10
+    seconds). Responses are refreshed in the background; if the
+    responder is unreachable or answers with an invalid response, the
+    previous staple stays in use until it expires and handshakes then
+    continue without one.
 
 [[ie-workarownd]]
 .I get certificate errors when having more than one. Workarounds?
@@ -233,8 +320,7 @@ $ curl https://localhost/
 
 
 [[overview]]
-Private keys and Certificates overview
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Private keys and Certificates overview
 First some terminology:
 
 . RSA private key file: a digital file that can be used to decrypt
@@ -253,12 +339,12 @@ First some terminology:
 
 .Does the startup between a non-SSL and an SSL-aware web server differ?
 
-Yes. Although in essence it is exactly the same, if you have a
-passphrase on your SSL private key file, a startup dialog will asks
-you to enter it. This can be problematic if the web server needs to be
-started automatically. In this case, the link:#passphrase[passphrase]
-can be removed from your private key at the cost of erasing a security
-layer, which brings additional security risks.
+Only when the private key is encrypted. Cherokee never asks for a
+passphrase on a terminal: set `ssl_certificate_key_password_file` to
+an owner-only (0600) single-line file holding the passphrase, or the
+worker refuses to start. If the key cannot be encrypted at rest, the
+link:#passphrase[passphrase] can be removed from the private key at
+the cost of erasing that security layer.
 
 .Does Cherokee offer any help for Certificate Generation?
 
@@ -280,8 +366,7 @@ certificates.
 
 
 [[locate]]
-Locate CA.pl or CA.sh
-~~~~~~~~~~~~~~~~~~~~~
+== Locate CA.pl or CA.sh
 
 * On Debian or Ubuntu those are usually located under /usr/lib/ssl/misc/
 * On MacOS X, you will find them in /System/Library/OpenSSL/misc/
@@ -289,8 +374,7 @@ Locate CA.pl or CA.sh
 In any other case ``find / -iname CA.pl -print`` will help you to locate it.
 
 [[create]]
-Create a new CA
-~~~~~~~~~~~~~~~
+== Create a new CA
 ----
      $ /usr/lib/ssl/misc/CA.pl -newca
      CA certificate filename (or enter to create) <press enter>
@@ -319,8 +403,7 @@ Create a new CA
 ----
 
 [[generate]]
-Generate a certificate request
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Generate a certificate request
 ----
      $ /usr/lib/ssl/misc/CA.pl -newreq
      Generating a 1024 bit RSA private key
@@ -353,8 +436,7 @@ Generate a certificate request
 ----
 
 [[sign]]
-Sign the certificate request
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Sign the certificate request
 ----
   $ /usr/lib/ssl/misc/CA.pl -sign:
   Using configuration from /usr/lib/ssl/openssl.cnf
@@ -394,8 +476,7 @@ Sign the certificate request
 ----
 
 [[self_sign]]
-Self signed certificates
-~~~~~~~~~~~~~~~~~~~~~~~~
+== Self signed certificates
 
 It is another way to generate certificate files. Ramon Pons sent this
 little script to create self signed certificates::
@@ -433,12 +514,14 @@ a secure location.
 
 
 [[passphrase]]
-Pass-phrase issues
-~~~~~~~~~~~~~~~~~~
+== Pass-phrase issues
 
-As noted above, if you have a pass-phrase on your SSL private key file,
-the web-server start up will remain on hold until you enter it. Here
-is the information needed to change it or even remove it, but bare in
+Cherokee never prompts for a passphrase when it starts. With an
+encrypted private key, configure `ssl_certificate_key_password_file`
+with the path to a single-line file readable only by its owner (mode
+0600 or stricter); the passphrase is read before chroot and setuid,
+used to load the key and then wiped from memory. Here is the
+information needed to change the passphrase or remove it, but bear in
 mind the security implications.
 
 .How to change the pass-phrase on a private key file?
@@ -470,8 +553,7 @@ Since the server.key now contains an unencrypted copy of the key, if
 anyone gets it they will be able to impersonate you on the net.
 
 [[verification]]
-Verifying that a private key matches its Certificate
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Verifying that a private key matches its Certificate
 
 To view the Certificate and the key run the commands:
 ----
@@ -498,8 +580,7 @@ $ openssl req -noout -modulus -in server.csr | openssl md5
 ----
 
 [[free-certificates]]
-Free signed SSL/TLS certificates
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Free signed SSL/TLS certificates
 
 Most services will require a fee to provide you with signed
 certificates, but some services will do this for free on their
@@ -511,16 +592,15 @@ works by default on Windows, Linux, and Mac is
 link:http://www.startssl.com[StartSSL] is one such service, although there
 are probably others out there.
 
-/////
+////
 References on getting a free signed cert used while testing the documentation:
 https://ziyan.info/2009/10/how-to-secure-your-website-using-ssl-for-free/
 http://arstechnica.com/security/news/2009/12/how-to-get-set-with-a-secure-sertificate-for-free.ars
-/////
+////
 
 
 [[chained-certificates]]
-Chained SSL certificates
-~~~~~~~~~~~~~~~~~~~~~~~~
+== Chained SSL certificates
 
 .What
 If your public certificate is signed by a Certificate Authority's

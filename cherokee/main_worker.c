@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -52,7 +52,7 @@
 
 #define APP_COPY_NOTICE \
 	"Written by Alvaro Lopez Ortega <alvaro@alobbs.com>\n\n"                       \
-	"Copyright (C) 2001-2014 Alvaro Lopez Ortega.\n"                               \
+	"Copyright (C) 2001-2026 Alvaro Lopez Ortega.\n"                               \
 	"This is free software; see the source for copying conditions.  There is NO\n" \
 	"warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n"
 
@@ -120,6 +120,8 @@ wait_process (pid_t pid)
 static void
 signals_handler (int sig, siginfo_t *si, void *context)
 {
+	int saved_errno = errno;
+
 	UNUSED(context);
 
 	switch (sig) {
@@ -135,7 +137,7 @@ signals_handler (int sig, siginfo_t *si, void *context)
 
 	case SIGINT:
 	case SIGTERM:
-		if (srv->wanna_exit) {
+		if (CHEROKEE_ATOMIC_LOAD (&srv->wanna_exit)) {
 			break;
 		}
 
@@ -157,6 +159,8 @@ signals_handler (int sig, siginfo_t *si, void *context)
 	default:
 		PRINT_ERROR ("Unknown signal: %d\n", sig);
 	}
+
+	errno = saved_errno;
 }
 
 

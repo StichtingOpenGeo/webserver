@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
-import os, sys, time, random, fcntl, socket, math
+import os, sys, time, random, fcntl, socket, math, shutil, subprocess
+import functools
 
 from conf import *
 
@@ -11,11 +12,13 @@ if term and \
     MESSAGE_FAILED   = '\033[0;48;31m   Failed \033[0m' # Red
     MESSAGE_SKIPPED  = '\033[0;48;33m  Skipped \033[0m' # Yellow
     MESSAGE_DISABLED = '\033[0;48;35m Disabled \033[0m' # Purple
+    MESSAGE_WRAPPER_SKIPPED = '\033[0;48;33mSkipped (wrapper)\033[0m'
 else:
     MESSAGE_SUCCESS  = ' Success'
     MESSAGE_FAILED   = '  Failed'
     MESSAGE_SKIPPED  = ' Skipped'
     MESSAGE_DISABLED = 'Disabled'
+    MESSAGE_WRAPPER_SKIPPED = ' Skipped (wrapper)'
 
 
 def count_down (msg, nsecs, nl=True):
@@ -24,7 +27,7 @@ def count_down (msg, nsecs, nl=True):
         sys.stdout.flush()
         time.sleep(1)
     if nl:
-        print
+        print()
 
 def str_random_generate (n):
     c = ""
@@ -32,7 +35,7 @@ def str_random_generate (n):
     y = int (random.random() * 100)
     z = int (random.random() * 100)
 
-    for i in xrange(n):
+    for i in range(n):
         x = (171 * x) % 30269
         y = (172 * y) % 30307
         z = (170 * z) % 30323
@@ -46,7 +49,7 @@ def letters_random_generate (n):
     y = int (random.random() * 100)
     z = int (random.random() * 100)
 
-    for i in xrange(n):
+    for i in range(n):
         x = (171 * x) % 30269
         y = (172 * y) % 30307
         z = (170 * z) % 30323
@@ -99,6 +102,8 @@ def str_random (n):
 
 
 def check_php_interpreter (fullpath):
+    if fullpath.strip() == '':
+        return False
     f = os.popen ('%s -v' %(fullpath), 'r')
     all = f.read()
     try: f.close()
@@ -117,7 +122,7 @@ def look_for_php():
             __php_ref = PHPCGI_PATH
             return __php_ref
 
-    dirs  = os.getenv("PATH").split(":")
+    dirs  = os.getenv("PATH", "").split(":")
     dirs += PHP_DIRS
 
     for p in dirs:
@@ -136,14 +141,18 @@ __python_ref = None
 def look_for_python():
     global __python_ref
 
-    if __python_ref != None:
+    if __python_ref is not None:
         return __python_ref
 
-    if PYTHON_PATH != "auto":
+    if sys.executable:
+        __python_ref = sys.executable
+        return __python_ref
+
+    if PYTHON_PATH != "%pythonpath%":
         __python_ref = PYTHON_PATH
         return __python_ref
 
-    dirs  = os.getenv("PATH").split(":")
+    dirs  = os.getenv("PATH", "").split(":")
     dirs += PYTHON_DIRS
 
     for p in dirs:
@@ -158,14 +167,14 @@ def look_for_python():
 
 
 def look_for_exec_in_path (name):
-    for dir in os.getenv("PATH").split(":"):
+    for dir in os.getenv("PATH", "").split(":"):
         fp = os.path.join (dir, name)
         if os.path.exists (fp):
             return fp
 
 
 def print_key (key, val):
-    print "%10s: %s" % (key, val)
+    print("%10s: %s" % (key, val))
 
 
 __free_port = 5000
@@ -236,7 +245,7 @@ def cherokee_build_info_has (filter, module):
 def cherokee_has_plugin (module):
     # Check for the dynamic plug-in
     try:
-        mods = filter(lambda x: module in x, os.listdir(CHEROKEE_PLUGINDIR))
+        mods = [x for x in os.listdir(CHEROKEE_PLUGINDIR) if module in x]
         if len(mods) >= 1:
             return True
     except:
@@ -245,9 +254,24 @@ def cherokee_has_plugin (module):
     return cherokee_build_info_has ("Built-in", module)
 
 def print_sec (content):
-    fcntl.flock (sys.stdout, fcntl.LOCK_EX)
-    print content
-    fcntl.flock (sys.stdout, fcntl.LOCK_UN)
+    # Best-effort lock around the output of parallel runners.  stdout may
+    # be a pipe or another non-lockable file (macOS raises EOPNOTSUPP),
+    # and a failing lock must never abort the report or the cleanup that
+    # follows it.
+    locked = False
+    try:
+        fcntl.flock (sys.stdout, fcntl.LOCK_EX)
+        locked = True
+    except OSError:
+        pass
+    try:
+        print (content)
+    finally:
+        if locked:
+            try:
+                fcntl.flock (sys.stdout, fcntl.LOCK_UN)
+            except OSError:
+                pass
 
 def ip_is_private(ip):
     return (ip.startswith("10.") or \
@@ -269,10 +293,10 @@ def figure_public_ip():
             return  1
 
         # Default
-        return cmp(x,y)
+        return (x > y) - (x < y)
 
     ips = socket.gethostbyname_ex (socket.gethostname())[2]
-    ips.sort(ip_cmp)
+    ips.sort(key=functools.cmp_to_key(ip_cmp))
     return ips[0]
 
 
@@ -298,14 +322,44 @@ def chunk_encode (txt, size=None, pieces=None):
     return out
 
 
-# Workarounds Python's BUG #1515:
-# "deepcopy doesn't copy instance methods"
-#
-# http://bugs.python.org/issue1515
-#
-import copy
-import types
+def brotli_decoder_available ():
+    try:
+        import brotli
+        return True
+    except ImportError:
+        return shutil.which ("brotli") is not None
 
-def _deepcopy_method(x, memo):
-    return type(x)(x.im_func, copy.deepcopy(x.im_self, memo), x.im_class)
-copy._deepcopy_dispatch[types.MethodType] = _deepcopy_method
+
+def brotli_decompress (data):
+    try:
+        import brotli
+        return brotli.decompress (data)
+    except ImportError:
+        proc = subprocess.run (["brotli", "-d", "-c"], input = data,
+                               stdout = subprocess.PIPE,
+                               stderr = subprocess.PIPE)
+        if proc.returncode != 0:
+            raise ValueError ("brotli decoder failed")
+        return proc.stdout
+
+
+def zstd_decoder_available ():
+    try:
+        import zstandard
+        return True
+    except ImportError:
+        return shutil.which ("zstd") is not None
+
+
+def zstd_decompress (data):
+    try:
+        import zstandard
+        dctx = zstandard.ZstdDecompressor ()
+        return dctx.decompress (data, max_output_size = 64 * 1024 * 1024)
+    except ImportError:
+        proc = subprocess.run (["zstd", "-d", "-c"], input = data,
+                               stdout = subprocess.PIPE,
+                               stderr = subprocess.PIPE)
+        if proc.returncode != 0:
+            raise ValueError ("zstd decoder failed")
+        return proc.stdout

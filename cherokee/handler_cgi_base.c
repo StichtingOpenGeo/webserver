@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -556,9 +556,23 @@ cherokee_handler_cgi_base_build_basic_env (
 		set_env (cgi, "HTTP_ACCEPT_CHARSET", p, p_len);
 	}
 
-	ret = cherokee_header_get_known (&conn->header, header_accept_encoding, &p, &p_len);
-	if (ret == ret_ok) {
-		set_env (cgi, "HTTP_ACCEPT_ENCODING", p, p_len);
+	{
+		cint_t ae_count = cherokee_header_known_count (&conn->header, header_accept_encoding);
+
+		if (ae_count == 1) {
+			ret = cherokee_header_get_known (&conn->header, header_accept_encoding, &p, &p_len);
+			if (ret == ret_ok) {
+				set_env (cgi, "HTTP_ACCEPT_ENCODING", p, p_len);
+			}
+		} else if (ae_count > 1) {
+			cherokee_buffer_t combined = CHEROKEE_BUF_INIT;
+
+			ret = cherokee_header_copy_known_all (&conn->header, header_accept_encoding, &combined);
+			if (ret == ret_ok) {
+				set_env (cgi, "HTTP_ACCEPT_ENCODING", combined.buf, combined.len);
+			}
+			cherokee_buffer_mrproper (&combined);
+		}
 	}
 
 	ret = cherokee_header_get_known (&conn->header, header_accept_language, &p, &p_len);

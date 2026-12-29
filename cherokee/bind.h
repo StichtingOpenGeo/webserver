@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -72,5 +72,8 @@ ret_t cherokee_bind_init_port   (cherokee_bind_t         *listener,
 				 cuint_t                  listen_queue,
 				 cherokee_boolean_t       ipv6,
 				 cherokee_server_token_t  token);
+
+cuint_t cherokee_bind_get_tls_port (cherokee_bind_t *current,
+				    cherokee_list_t *listeners);
 
 #endif /* CHEROKEE_BIND_H */

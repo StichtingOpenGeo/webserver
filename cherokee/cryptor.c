@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -35,6 +35,8 @@ cherokee_cryptor_init_base (cherokee_cryptor_t      *cryp,
 {
 	ret_t ret;
 
+	cherokee_buffer_init (&cryp->ciphersuites);
+
 	/* Module and Methods
 	 */
 	ret = cherokee_module_init_base (MODULE(cryp), NULL, info);
@@ -48,11 +50,14 @@ cherokee_cryptor_init_base (cherokee_cryptor_t      *cryp,
 	/* Properties
 	 */
 	cryp->timeout_handshake = TIMEOUT_DEFAULT;
-	cryp->allow_SSLv2       = false;
-	cryp->allow_SSLv3       = false;
-	cryp->allow_TLSv1       = true;
-	cryp->allow_TLSv1_1     = true;
+	cryp->allow_TLSv1       = false;
+	cryp->allow_TLSv1_1     = false;
 	cryp->allow_TLSv1_2     = true;
+	cryp->allow_TLSv1_3     = true;
+
+	/* TLS 1.3 cipher suites are selected before SNI is processed, so
+	 * their policy is server-wide. */
+	cherokee_buffer_add_str (&cryp->ciphersuites, CHEROKEE_CIPHERSUITES_DEFAULT);
 
 	return ret_ok;
 }
@@ -61,6 +66,7 @@ cherokee_cryptor_init_base (cherokee_cryptor_t      *cryp,
 ret_t
 cherokee_cryptor_free_base (cherokee_cryptor_t *cryp)
 {
+	cherokee_buffer_mrproper (&cryp->ciphersuites);
 	free (cryp);
 	return ret_ok;
 }
@@ -86,11 +92,19 @@ cherokee_cryptor_configure (cherokee_cryptor_t     *cryp,
 	/* Read it own configuration parameters
 	 */
 	cherokee_config_node_read_int  (conf, "timeout_handshake", &cryp->timeout_handshake);
-	cherokee_config_node_read_bool (conf, "protocol!SSLv2",    &cryp->allow_SSLv2);
-	cherokee_config_node_read_bool (conf, "protocol!SSLv3",    &cryp->allow_SSLv3);
 	cherokee_config_node_read_bool (conf, "protocol!TLSv1",    &cryp->allow_TLSv1);
 	cherokee_config_node_read_bool (conf, "protocol!TLSv1_1",  &cryp->allow_TLSv1_1);
 	cherokee_config_node_read_bool (conf, "protocol!TLSv1_2",  &cryp->allow_TLSv1_2);
+	cherokee_config_node_read_bool (conf, "protocol!TLSv1_3",  &cryp->allow_TLSv1_3);
+
+	{
+		cherokee_buffer_t *ciphersuites = NULL;
+
+		if (cherokee_config_node_read (conf, "ciphersuites", &ciphersuites) == ret_ok) {
+			cherokee_buffer_clean      (&cryp->ciphersuites);
+			cherokee_buffer_add_buffer (&cryp->ciphersuites, ciphersuites);
+		}
+	}
 
 	/* Call the its virtual method
 	 */
@@ -131,12 +145,38 @@ cherokee_cryptor_socket_new (cherokee_cryptor_t         *cryp,
 
 ret_t
 cherokee_cryptor_client_new (cherokee_cryptor_t         *cryp,
+                             void                       *client_ctx,
                              cherokee_cryptor_client_t **cryp_client)
 {
-	if (unlikely (cryp->socket_new == NULL))
+	if (unlikely (cryp->client_new == NULL))
 		return ret_error;
 
-	return cryp->client_new (cryp, (void **)cryp_client);
+	return cryp->client_new (cryp, client_ctx, (void **)cryp_client);
+}
+
+
+ret_t
+cherokee_cryptor_client_ctx_new (cherokee_cryptor_t                    *cryp,
+                                 const cherokee_cryptor_client_props_t *props,
+                                 void                                 **ctx)
+{
+	if (unlikely (cryp->client_ctx_new == NULL))
+		return ret_error;
+
+	return cryp->client_ctx_new (cryp, props, ctx);
+}
+
+
+ret_t
+cherokee_cryptor_client_ctx_free (void *ctx)
+{
+	if (unlikely (ctx == NULL))
+		return ret_error;
+
+	if (unlikely (CRYPTOR_CLIENT_CTX(ctx)->free == NULL))
+		return ret_error;
+
+	return CRYPTOR_CLIENT_CTX(ctx)->free (ctx);
 }
 
 
@@ -222,32 +262,35 @@ cherokee_cryptor_socket_init_tls (cherokee_cryptor_socket_t *cryp,
 }
 
 ret_t
-cherokee_cryptor_socket_shutdown (cherokee_cryptor_socket_t *cryp)
+cherokee_cryptor_socket_shutdown (cherokee_cryptor_socket_t *cryp,
+                                  void *blocking)
 {
 	if (unlikely (cryp->shutdown == NULL))
 		return ret_error;
 
-	return cryp->shutdown (cryp);
+	return cryp->shutdown (cryp, blocking);
 }
 
 ret_t
 cherokee_cryptor_socket_read (cherokee_cryptor_socket_t *cryp,
-                              char *buf, int len, size_t *re_len)
+                              char *buf, int len, size_t *re_len,
+                              void *blocking)
 {
 	if (unlikely (cryp->read == NULL))
 		return ret_error;
 
-	return cryp->read (cryp, buf, len, re_len);
+	return cryp->read (cryp, buf, len, re_len, blocking);
 }
 
 ret_t
 cherokee_cryptor_socket_write (cherokee_cryptor_socket_t *cryp,
-                               char *buf, int len, size_t *re_len)
+                               char *buf, int len, size_t *re_len,
+                               void *blocking)
 {
 	if (unlikely (cryp->write == NULL))
 		return ret_error;
 
-	return cryp->write (cryp, buf, len, re_len);
+	return cryp->write (cryp, buf, len, re_len, blocking);
 }
 
 int
@@ -266,14 +309,13 @@ cherokee_cryptor_socket_pending (cherokee_cryptor_socket_t *cryp)
  */
 
 ret_t
-cherokee_cryptor_client_init (cherokee_cryptor_client_t *cryp,
-                              cherokee_buffer_t         *host,
-                              void                      *socket)
+cherokee_cryptor_client_init (cherokee_cryptor_client_t              *cryp,
+                              const cherokee_cryptor_client_target_t *target,
+                              void                                   *socket,
+                              void                                   *blocking)
 {
-	cherokee_socket_status_t foo = socket_closed;
-
-	if (unlikely (CRYPTOR_SOCKET(cryp)->init_tls == NULL))
+	if (unlikely (cryp->base.init_client == NULL))
 		return ret_error;
 
-	return CRYPTOR_SOCKET(cryp)->init_tls (cryp, host, socket, NULL, &foo);
+	return cryp->base.init_client (cryp, target, socket, blocking);
 }

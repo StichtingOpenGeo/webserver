@@ -1,40 +1,18 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee: 1.2.0
-* Joomla   1.5.16 stable
-* 2011/02/23
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Joomla
 
-Cookbook: Setting up Joomla
----------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for Joomla 1.5 with Cherokee 1.2 in 2011. Kept
+for reference; it has not been verified against later Joomla releases.
 
 Setting up link:http://www.joomla.org/[Joomla] with Cherokee is really
-easy. Joomla is offered through the Cherokee Market and can be
-automatically installed as a new dedicated Virtual Server, or to set
-it up inside a Directory.
-
-This recipe contains sections detailing how to:
-. Configure Cherokee for either installation mode using the Market.
-. Install Joomla v1.5.14 which is the last one available at the time
-of writing.
-. Configure Cherokee manually.
-
-[[market_configuration]]
-Configure Cherokee using the Market
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The easiest way is to look for the application in the Market and
-follow the point and click interface.
-
-However, these are the steps for those wanting to install it manually.
+easy. This recipe documents installing Joomla 1.5.x into a dedicated
+virtual server and configuring Cherokee by hand.
 
 [[manual_configuration]]
-Configuring Cherokee manually
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The Market can handle both series of Joomla, 1.5.x and 1.6.x. This manual
-process was documented for 1.5.x and might not work for 1.6.x.
+== Configuring Cherokee manually
 
 You will need PHP support correctly configured in Cherokee, and PHP
 with the MySQL module installed. For this you will require php-cgi
@@ -95,10 +73,9 @@ refinements not really needed by Joomla to perform its basic
 functions.
 
 [[package_installation]]
-Installing Joomla
-~~~~~~~~~~~~~~~~~
+== Installing Joomla
 
-Both Cheroee and the system have to be prepared for Joomla to be
+Both Cherokee and the system have to be prepared for Joomla to be
 installed. The database issue can be taken care of with the following
 steps. Log in to MySQL:
 

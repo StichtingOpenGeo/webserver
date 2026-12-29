@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -370,18 +370,17 @@ cherokee_collector_rrd_new (cherokee_collector_rrd_t **rrd,
 	 */
 	n->exiting = false;
 
-	re = pthread_create (&n->thread, NULL, rrd_thread_worker_func, n);
-	if (re != 0) {
-		LOG_ERROR (CHEROKEE_ERROR_COLLECTOR_NEW_THREAD, re);
-		return ret_error;
-	}
-
+		
 	re = pthread_mutex_init (&n->mutex, NULL);
 	if (re != 0) {
 		LOG_ERROR (CHEROKEE_ERROR_COLLECTOR_NEW_MUTEX, re);
 		return ret_error;
 	}
-
+	re = pthread_create (&n->thread, NULL, rrd_thread_worker_func, n);
+	if (re != 0) {
+		LOG_ERROR (CHEROKEE_ERROR_COLLECTOR_NEW_THREAD, re);
+		return ret_error;
+	}
 	/* Return obj
 	 */
 	*rrd = n;

@@ -5,7 +5,7 @@
 # Authors:
 #      Alvaro Lopez Ortega <alvaro@alobbs.com>
 #
-# Copyright (C) 2001-2014 Alvaro Lopez Ortega
+# Copyright (C) 2001-2026 Alvaro Lopez Ortega
 #
 # This program is free software; you can redistribute it and/or
 # modify it under the terms of version 2 of the GNU General Public
@@ -44,13 +44,17 @@ URL_APPLY = '/vserver/content/apply'
 NOTE_NICKNAME         = N_('Nickname for the virtual server.')
 NOTE_CERT             = N_('This directive points to the PEM-encoded Certificate file for the server (Full path to the file)')
 NOTE_CERT_KEY         = N_('PEM-encoded Private Key file for the server (Full path to the file)')
-NOTE_CA_LIST          = N_('File containing the trusted CA certificates, utilized for checking the client certificates (Full path to the file)')
-NOTE_CIPHERS          = N_('Ciphers that TLS/SSL is allowed to use. <a target="_blank" href="http://www.openssl.org/docs/apps/ciphers.html">Reference</a>. (Default enables Forward Secrecy).')
+NOTE_CERT_KEY_PASSWORD = N_('Password file for an encrypted Certificate key (Full path to the file). It must be a regular single-line file readable only by its owner (mode 0600 or stricter). The passphrase is read at startup and never prompted for.')
+NOTE_CA_LIST          = N_('File containing the trusted CA certificates used to verify client certificates (Full path to the file). Required by the Accept and Require modes.')
+NOTE_CIPHERS          = N_('OpenSSL cipher list for TLS 1.2 and older. An empty value uses the built-in default: ECDHE/AEAD suites with forward secrecy and no 3DES, RC4, CBC-SHA1 or static RSA suites. TLS 1.3 cipher suites are configured server-wide in the Advanced section. <a target="_blank" href="https://docs.openssl.org/master/man1/openssl-ciphers/">Reference</a>.')
 NOTE_CIPHER_SERVER_PREFERENCE = N_('The cipher sequence that is specified by the server should have preference over the client preference. (Default: True).')
 NOTE_COMPRESSION      = N_('Explicitly enable or disable serverside compression support. (Default: Disabled).')
-NOTE_DH_LENGTH        = N_('Explicitely sets the Diffie-Hellman parameters length. (Default: Let openssl choose).')
-NOTE_CLIENT_CERTS     = N_('Skip, Tolerate, Accept or Require client certificates.')
-NOTE_VERIFY_DEPTH     = N_('Limit up to which depth certificates in a chain are used during the verification procedure (Default: 1)')
+NOTE_DH_LENGTH        = N_('Diffie-Hellman parameters length. Auto lets OpenSSL choose (recommended); 2048 and 4096 select explicit parameters. 512 and 1024 are unsupported and fall back to automatic selection.')
+NOTE_OCSP_STAPLING    = N_('Fetch an OCSP response for the certificate in the background and staple it to TLS handshakes, so clients do not have to ask the CA themselves. Handshakes continue without a staple when no valid response is cached.')
+NOTE_OCSP_RESPONDER   = N_('Optional http:// URL of the OCSP responder. The OCSP URI of the certificate AIA extension is used when empty. HTTPS responder URLs are not supported.')
+NOTE_OCSP_TIMEOUT     = N_('Seconds allowed for one OCSP request (Default: 10; 1 to 3600).')
+NOTE_CLIENT_CERTS     = N_('Skip does not request a client certificate. Tolerate requests one but accepts any result, including none. Accept validates a certificate when one is presented. Require rejects clients without a valid certificate. Accept and Require need a CA list.')
+NOTE_VERIFY_DEPTH     = N_('Maximum number of intermediate CA links verified in a client certificate chain (Default: 1; 0 only accepts certificates signed directly by a trusted CA).')
 NOTE_ERROR_HANDLER    = N_('Allows the selection of how to generate the error responses.')
 NOTE_PERSONAL_WEB     = N_('Directory inside the user home directory to use as root web directory. Disabled if empty.')
 NOTE_DISABLE_PW       = N_('The personal web support is currently turned on.')
@@ -76,9 +80,10 @@ NOTE_COLLECTOR        = N_('Whether or not it should collected statistics about 
 NOTE_UTC_TIME         = N_('Time standard to use in the log file entries.')
 NOTE_INDEX_USAGE      = N_('Remember that only "File Exists" rules and "List & Send" handlers use the Directory Indexes setting.')
 NOTE_MATCH_NICK       = N_('Use this nickname as an additional host name for this virtual server (Default: yes)')
-NOTE_HSTS             = N_('Enforce HTTPS by using the HTTP Strict Transport Security.')
-NOTE_HSTS_MAXAGE      = N_("How long the client's browser should remember the forced HTTPS (in seconds).")
-NOTE_HSTS_SUBDOMAINS  = N_("Should HSTS be used in all the subdomains of this virtual server (Default: yes).")
+NOTE_HSTS             = N_('Enforce HTTPS: plain HTTP requests get a 308 redirect to the HTTPS listener and secure responses carry the Strict-Transport-Security header.')
+NOTE_HSTS_MAXAGE      = N_("How long the client's browser should remember the forced HTTPS (in seconds). A non-negative number; leave empty for one year.")
+NOTE_HSTS_SUBDOMAINS  = N_("Adds the includeSubDomains directive, applying HSTS to every subdomain of this virtual server (Default: yes).")
+NOTE_HSTS_PRELOAD     = N_("Adds the preload directive for sites submitted to the browser HSTS preload lists. Those lists also expect the subdomains directive and a long max-age.")
 
 DEFAULT_HOST_NOTE     = N_("<p>The 'default' virtual server matches all the domain names.</p>")
 
@@ -87,6 +92,12 @@ CUSTOM_MACROS_LIST = [
     ('ip_local',           N_("Local IP address")),
     ('protocol',           N_("Request Protocol")),
     ('transport',          N_("Transport type: http or https")),
+    ('tls_protocol',       N_("TLS protocol version")),
+    ('tls_cipher',         N_("Negotiated TLS cipher suite")),
+    ('tls_sni',            N_("TLS SNI server name requested by the client")),
+    ('tls_session_reused', N_("Whether the TLS session was resumed: yes or no")),
+    ('tls_client_verify',  N_("TLS client certificate verification result")),
+    ('tls_client_dn',      N_("TLS client certificate subject")),
     ('port_server',        N_("Port of the server serving the request")),
     ('query_string',       N_("The query string, if exists")),
     ('request_first_line', N_("First line of HTTP request")),
@@ -122,14 +133,30 @@ def validation_ca_list (text):
     text = validations.is_local_file_exists (text)
     return text
 
+def validation_key_password_file (text):
+    "Empty or an owner-only local file"
+    if not text:
+        return text
+    text = validations.is_local_file_exists (text)
+    try:
+        mode = os.stat (text).st_mode
+    except OSError:
+        raise ValueError, _('Path does not exist')
+    if mode & 0o077:
+        raise ValueError, _('The private key password file must be accessible only by its owner (chmod 0600)')
+    return text
+
 VALIDATIONS = [
     ("vserver![\d]+!user_dir",                   validations.is_safe_id),
     ("vserver![\d]+!document_root",              validations.is_dev_null_or_local_dir_exists),
     ("vserver![\d]+!post_max_len",               validations.is_positive_int),
     ("vserver![\d]+!ssl_certificate_file",       validations.is_local_file_exists),
     ("vserver![\d]+!ssl_certificate_key_file",   validations.is_valid_certkey),
+    ("vserver![\d]+!ssl_certificate_key_password_file", validation_key_password_file),
     ("vserver![\d]+!ssl_ca_list_file",           validation_ca_list),
     ("vserver![\d]+!ssl_verify_depth",           validations.is_positive_int),
+    ("vserver![\d]+!ssl_ocsp_stapling_timeout",  validations.is_number_gt_0),
+    ("vserver![\d]+!hsts!max_age",               validations.is_positive_int),
     ("vserver![\d]+!error_writer!filename",      validations.can_create_file),
     ("vserver![\d]+!error_writer!command",       validations.is_local_file_exists),
     ("vserver![\d]+!logger!.+?!filename",        validations.can_create_file),
@@ -654,6 +681,7 @@ class SecutiryWidgetContent (CTK.Container):
         table = CTK.PropsTable()
         table.Add (_('Certificate'),     CTK.TextCfg ('%s!ssl_certificate_file'%(pre), True), _(NOTE_CERT))
         table.Add (_('Certificate key'), CTK.TextCfg ('%s!ssl_certificate_key_file'%(pre), True), _(NOTE_CERT_KEY))
+        table.Add (_('Certificate key password'), CTK.TextCfg ('%s!ssl_certificate_key_password_file'%(pre), False), _(NOTE_CERT_KEY_PASSWORD))
 
         submit = CTK.Submitter (url_apply)
         submit += table
@@ -667,13 +695,19 @@ class SecutiryWidgetContent (CTK.Container):
         table.Add (_('Server Preference'),     CTK.CheckCfgText ('%s!ssl_cipher_server_preference' % (pre), True, _('Prefer')), _(NOTE_CIPHER_SERVER_PREFERENCE))
         table.Add (_('Client Certs. Request'), CTK.ComboCfg('%s!ssl_client_certs' %(pre), trans_options(CLIENT_CERTS)), _(NOTE_CLIENT_CERTS))
         table.Add (_('Compression'),           CTK.CheckCfgText ('%s!ssl_compression' % (pre), False, _('Enable')), _(NOTE_COMPRESSION))
-        table.Add (_('DH length'),             CTK.ComboCfg('%s!ssl_dh_length' %(pre), [('','Auto'), ('512', '512 bits'), ('1024', '1024 bits'), ('2048', '2048 bits'), ('4096', '4096 bits')]), _(NOTE_DH_LENGTH))
+        table.Add (_('DH length'),             CTK.ComboCfg('%s!ssl_dh_length' %(pre), [('','Auto'), ('2048', '2048 bits'), ('4096', '4096 bits')]), _(NOTE_DH_LENGTH))
 
         if CTK.cfg.get_val('%s!ssl_client_certs' %(pre)):
             table.Add (_('CA List'), CTK.TextCfg ('%s!ssl_ca_list_file' %(pre), False), _(NOTE_CA_LIST))
 
             if CTK.cfg.get_val('%s!ssl_ca_list_file' %(pre)):
                 table.Add (_('Verify Depth'), CTK.TextCfg ('%s!ssl_verify_depth' %(pre), False, {'size': 4}), _(NOTE_VERIFY_DEPTH))
+
+        table.Add (_('OCSP Stapling'),         CTK.CheckCfgText ('%s!ssl_ocsp_stapling' % (pre), False, _('Enable')), _(NOTE_OCSP_STAPLING))
+
+        if CTK.cfg.get_val('%s!ssl_ocsp_stapling' %(pre)):
+            table.Add (_('OCSP Responder'),    CTK.TextCfg ('%s!ssl_ocsp_responder' %(pre), False), _(NOTE_OCSP_RESPONDER))
+            table.Add (_('OCSP Timeout'),      CTK.TextCfg ('%s!ssl_ocsp_stapling_timeout' %(pre), False, {'size': 4}), _(NOTE_OCSP_TIMEOUT))
 
         submit = CTK.Submitter (url_apply)
         submit.bind ('submit_success', refreshable.JS_to_refresh())
@@ -689,6 +723,7 @@ class SecutiryWidgetContent (CTK.Container):
         if int(CTK.cfg.get_val('%s!hsts' %(pre), "0")):
             table.Add (_('HSTS Max-Age'),       CTK.TextCfg ('%s!hsts!max_age'%(pre), True, {'optional_string':_("One year")}), _(NOTE_HSTS_MAXAGE))
             table.Add (_('Include Subdomains'), CTK.CheckCfgText ('%s!hsts!subdomains'%(pre), True, _('Include all')), _(NOTE_HSTS_SUBDOMAINS))
+            table.Add (_('Preload'),            CTK.CheckCfgText ('%s!hsts!preload'%(pre), False, _('Enable')), _(NOTE_HSTS_PRELOAD))
 
         submit = CTK.Submitter (url_apply)
         submit.bind ('submit_success', refreshable.JS_to_refresh())

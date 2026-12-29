@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -46,17 +46,19 @@
 #include "avl_r.h"
 #include "module.h"
 #include "cryptor.h"
+#include "ocsp.h"
 #include "plugin_loader.h"
 
+#include <stdio.h>
 #include <openssl/lhash.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/x509v3.h>
+#include <openssl/pem.h>
 #include <openssl/rand.h>
 #include <openssl/conf.h>
-
-#if HAVE_OPENSSL_ENGINE_H
-# include <openssl/engine.h>
-#endif
+#include <openssl/crypto.h>
 
 #ifndef OPENSSL_NO_TLSEXT
 # ifndef SSL_CTRL_SET_TLSEXT_HOSTNAME
@@ -66,14 +68,31 @@
 
 /* Data types
  */
+
+/* Static ticket key material: the TLS library reports its length at
+ * runtime (48 bytes on OpenSSL 1.x, 3.0 and LibreSSL; 80 on OpenSSL 3.2
+ * and newer).  This is the largest layout we accept. */
+#define CRYPTOR_TICKET_KEY_MAX          128
+
+/* Matches OpenSSL's own default session timeout in seconds. */
+#define CRYPTOR_SESSION_TIMEOUT_DEFAULT 300
+
 typedef struct {
 	cherokee_cryptor_t          base;
-	int                         foo;
+	cherokee_buffer_t           groups;
+	cint_t                      security_level; /* -1: TLS library default */
+	cherokee_buffer_t           ticket_key_file;
+	cherokee_boolean_t          ticket_key_generate;
+	cuint_t                     session_timeout;
+	cherokee_boolean_t          ticket_keys_loaded;
+	cuint_t                     ticket_keys_len;
+	unsigned char               ticket_keys[CRYPTOR_TICKET_KEY_MAX];
 } cherokee_cryptor_libssl_t;
 
 typedef struct {
 	cherokee_cryptor_vserver_t  base;
 	SSL_CTX                    *context;
+	cherokee_ocsp_t            *ocsp;
 } cherokee_cryptor_vserver_libssl_t;
 
 typedef struct {
@@ -81,30 +100,39 @@ typedef struct {
 	SSL                       *session;
 	SSL_CTX                   *ssl_ctx;
 	cherokee_boolean_t         is_pending;
-	struct {
-		char              *buf;
-		off_t              buf_len;
-		off_t              written;
-	} writing;
 } cherokee_cryptor_socket_libssl_t;
 
 typedef struct {
-	cherokee_cryptor_client_t  base;
-	SSL                       *session;
-	SSL_CTX                   *ssl_ctx;
+	cherokee_cryptor_client_ctx_t  base;
+	SSL_CTX                       *context;
+	SSL_SESSION                   *session;
+	cherokee_boolean_t             verify;
+	CHEROKEE_MUTEX_T              (session_mutex);
+} cherokee_cryptor_client_ctx_libssl_t;
+
+/* The prefix must match cherokee_cryptor_socket_libssl_t so the socket
+ * read, write, shutdown and pending methods work on client objects. */
+typedef struct {
+	cherokee_cryptor_socket_t             base;
+	SSL                                  *session;
+	SSL_CTX                              *ssl_ctx;
+	cherokee_boolean_t                    is_pending;
+	cherokee_cryptor_client_ctx_libssl_t *ctx;
 } cherokee_cryptor_client_libssl_t;
 
-#define OPENSSL_LAST_ERROR(error)                          \
-	do {                                               \
-		int n;                                     \
-		error = "unknown";                         \
-		while ((n = ERR_get_error()))              \
-			error = ERR_error_string(n, NULL); \
+#define OPENSSL_LAST_ERROR(errbuf, size)                        \
+	do {                                                    \
+		unsigned long n;                                \
+		snprintf ((errbuf), (size), "%s", "unknown");   \
+		while ((n = ERR_get_error()) != 0) {            \
+			ERR_error_string_n (n, (errbuf), (size)); \
+		}                                               \
 	} while (0)
 
 #define CRYPTOR_SSL(x)      ((cherokee_cryptor_libssl_t *)(x))
 #define CRYPTOR_VSRV_SSL(x) ((cherokee_cryptor_vserver_libssl_t *)(x))
 #define CRYPTOR_SOCK_SSL(x) ((cherokee_cryptor_socket_libssl_t *)(x))
+#define CRYPTOR_CLIENT_CTX_SSL(x) ((cherokee_cryptor_client_ctx_libssl_t *)(x))
 
 /* Methods
  */

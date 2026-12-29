@@ -58,23 +58,20 @@ class Test (TestBase):
 
 
     def Prepare (self, www):
-        try:
-            from hashlib import md5
-        except ImportError:
-            from md5 import md5
+        from hashlib import md5
 
         # Create the infrastructure
         #
         test_dir = self.Mkdir (www, DIR)
-        self.WriteFile (test_dir, "file", 0444, MAGIC)
+        self.WriteFile (test_dir, "file", 0o444, MAGIC)
 
         # Prepare the password file
         #
-        kd = lambda x: md5(':'.join(x)).hexdigest()
+        kd = lambda x: md5(':'.join(x).encode('utf-8')).hexdigest()
         authlines = (':'.join( (user,REALM,kd((user,REALM,password))) ) for user,password in ACCOUNTS)
 
 
-        passfile = self.WriteFile (test_dir, ".passwd", 0444, '\n'.join(authlines))
+        passfile = self.WriteFile (test_dir, ".passwd", 0o444, '\n'.join(authlines))
 
         # Set the configuration
         #

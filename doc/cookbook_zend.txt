@@ -1,12 +1,12 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee 0.99.25
-* Zend     1.9.3PL1
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up Zend Framework
 
-Cookbook: Setting up Zend Framework
------------------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for Zend Framework 1.9 with Cherokee 0.99 in
+2009. Kept for reference; it has not been verified against later
+releases.
 
 The link:http://framework.zend.com/[Zend Framework] is a PHP framework
 focused on building more secure, reliable, and modern Web 2.0
@@ -54,8 +54,7 @@ entry point to our application.
 *********************************************************************
 
 [[wizard_configuration]]
-Configure Cherokee using the Wizard
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Configure Cherokee using the Wizard
 
 Cherokee is shipped with a configuration `Wizard` that can be used
 both to deploy the application under a dedicated `Virtual Server` and

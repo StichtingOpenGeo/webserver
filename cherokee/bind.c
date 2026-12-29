@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -348,4 +348,36 @@ cherokee_bind_accept_more (cherokee_bind_t *listener,
 
 	listener->accept_continuous = 0;
 	return ret_deny;
+}
+
+
+cuint_t
+cherokee_bind_get_tls_port (cherokee_bind_t *current,
+                            cherokee_list_t *listeners)
+{
+	cherokee_list_t *i;
+	cuint_t          fallback = 0;
+
+	list_for_each (i, listeners) {
+		cherokee_bind_t *bind = BIND(i);
+
+		if (! BIND_IS_TLS(i))
+			continue;
+
+		/* Prefer the TLS listener that serves the same interface as
+		 * the plain listener the request arrived on.
+		 */
+		if ((current != NULL) &&
+		    (current->family == bind->family) &&
+		    (cherokee_buffer_cmp_buf (&current->ip, &bind->ip) == 0))
+		{
+			return bind->port;
+		}
+
+		if (fallback == 0) {
+			fallback = bind->port;
+		}
+	}
+
+	return fallback;
 }

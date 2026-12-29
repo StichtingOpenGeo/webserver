@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -35,7 +35,7 @@
 
 CHEROKEE_BEGIN_DECLS
 
-typedef ret_t (* cherokee_tem_repl_func_t) (void *template, void *token, cherokee_buffer_t *output, void *param);
+typedef ret_t (* cherokee_tem_repl_func_t) (void *tem, void *token, cherokee_buffer_t *output, void *param);
 
 typedef struct {
 	cherokee_buffer_t         text;

@@ -8,6 +8,7 @@
 *.lo
 *.la
 *.pyc
+__pycache__/
 *.pyo
 *~
 *.a
@@ -16,11 +17,13 @@ doc/*.html
 Makefile
 Makefile.in
 \.deps
+\.dirstamp
 \.libs
 \.idea/*
 ChangeLog
 aclocal.m4
 admin/configured.py
+admin/CTK/CTK-run
 autom4te.cache/
 cherokee-*.tar.gz
 cherokee-config
@@ -30,6 +33,7 @@ cherokee/errors.h
 cherokee/errors_defs.h
 cherokee/loader.autoconf.h
 cherokee/loader.autoconf.inc
+compile
 config.guess
 config.h
 config.h.in
@@ -64,6 +68,12 @@ cherokee/cherokee-admin
 cherokee/cherokee-worker
 constants.h
 contrib/cherokee
+contrib/cherokee_init-script
+contrib/cherokee_upstart-script
 performance.conf.sample
 qa/conf.py
+qa/ssl-keys/
 stamp-h1
+INSTALL
+ar-lib
+cherokee/cherokee-config.h

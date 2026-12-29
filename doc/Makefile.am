@@ -1,23 +1,24 @@
-ASCIIDOC=$(PYTHON) $(top_srcdir)/doc/build/asciidoc.py --conf-file=$(top_srcdir)/doc/build/doc.conf
+ASCIIDOC=PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(top_srcdir)/doc/build" $(PYTHON) -B -m asciidoc.asciidoc --conf-file=$(top_srcdir)/doc/build/doc.conf
 
 SUFFIXES = .txt .html
 
 .txt.html:
-	$(ASCIIDOC) -o $@ $(top_srcdir)/doc/$<
+	$(ASCIIDOC) -o $@ $<
 
-doc_DATA = \
+DOC_HTML = \
 index.html \
 basics.html \
 basics_why_cherokee.html \
 basics_requirements.html \
 basics_download.html \
 basics_installation.html \
-basics_installation_easy-install.html \
+basics_quickstart.html \
 basics_installation_freebsd.html \
 basics_installation_unix.html \
 basics_installation_osx.html \
 basics_installation_git.html \
 basics_upgrade.html \
+basics_upgrade_1_3.html \
 basics_running_cherokee.html \
 config.html \
 config_walkthrough.html \
@@ -31,7 +32,6 @@ config_advanced.html \
 config_info_sources.html \
 config_status.html \
 config_wizards.html \
-config_market.html \
 cookbook.html \
 cookbook_managing_logs.html \
 cookbook_optimizations.html \
@@ -62,7 +62,6 @@ cookbook_sugarcrm.html \
 cookbook_trac.html \
 cookbook_phpbb.html \
 cookbook_phpmyadmin.html \
-cookbook_managing_logs.html \
 cookbook_streaming.html \
 cookbook_uwsgi.html \
 cookbook_coldfusion.html \
@@ -79,6 +78,8 @@ modules_balancers_round_robin.html \
 modules_encoders.html \
 modules_encoders_gzip.html \
 modules_encoders_deflate.html \
+modules_encoders_brotli.html \
+modules_encoders_zstd.html \
 modules_handlers.html \
 modules_handlers_file.html \
 modules_handlers_dbslayer.html \
@@ -132,10 +133,15 @@ dev.html \
 dev_debug.html \
 dev_cherokee.conf.html \
 dev_qa.html \
+dev_compression.html \
+dev_code.html \
+dev_streaming.html \
 dev_quickstart.html \
-dev_ctk.html \
-distro.html \
-distro_dev_intro.html
+dev_ctk.html
+
+nodist_doc_DATA = $(DOC_HTML)
+
+CLEANFILES = $(DOC_HTML)
 
 docmediacssdir = $(docdir)/media/css/
 docmediacss_DATA = \
@@ -170,8 +176,6 @@ media/images/admin_handler_onlylisting.png \
 media/images/admin_handler_dbslayer.png \
 media/images/admin_handler_secdownload.png \
 media/images/admin_index.png \
-media/images/admin_index_backup.png \
-media/images/admin_index_restore.png \
 media/images/admin_launch.png \
 media/images/admin_noconfig.png \
 media/images/admin_notrunning.png \
@@ -282,10 +286,8 @@ media/images/cookbook_drupal_vserver_rules.png \
 media/images/cookbook_wp_example1.png \
 media/images/cookbook_wp_example2.png \
 media/images/cookbook_wp_example3.png \
-media/images/market_index.png \
 media/images/proxy_phase1.png \
 media/images/proxy_phase2.png \
-media/images/screencast.png \
 media/images/tracelor.png \
 media/images/other_graphs_timeouts.png \
 media/images/other_graphs_conns.png \
@@ -293,15 +295,26 @@ media/images/other_graphs_logging.png \
 media/images/other_graphs_traffic.png
 
 EXTRA_DIST = \
-$(doc_DATA) \
+$(DOC_HTML:.html=.txt) \
 $(docmediacss_DATA) \
 $(docmediaimages_DATA) \
-test_images.py \
-test_links.py
+media/js/toc.js \
+media/images/README.txt \
+test_docs.py
+
+dist-hook:
+	distdir_abs=`cd "$(distdir)" && pwd` || exit 1; \
+	cd $(srcdir) && find build -type f ! -path '*/__pycache__/*' ! -name '*.pyc' -print | while read file; do \
+		$(MKDIR_P) "$$distdir_abs/$$(dirname $$file)" || exit 1; \
+		cp -p "$$file" "$$distdir_abs/$$file" || exit 1; \
+	done
 
 serve:
 	../cherokee/cherokee -r .
 
 test:
-	./test_images.py
-	./test_links.py
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B $(srcdir)/test_docs.py
+
+check-local: test
+
+.PHONY: test check-local serve

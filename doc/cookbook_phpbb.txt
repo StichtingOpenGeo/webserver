@@ -1,12 +1,12 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee 0.99.25
-* phpBB    3.0.5
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up phpBB
 
-Cookbook: Setting up phpBB
---------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for phpBB 3.0.5 with Cherokee 0.99 in 2009.
+Kept for reference; it has not been verified against later phpBB
+releases.
 
 You will need PHP support correctly configured in Cherokee, and PHP
 with the MySQL module installed. The default configuration already
@@ -19,8 +19,7 @@ Under these conditions, you could start the installation and you
 would already be able to have your site up and running.
 
 
-Installation
-~~~~~~~~~~~~
+== Installation
 
 link:http://www.phpbb.com[phpBB] can be installed quite
 easily. Download the link:http://www.phpbb.com/downloads/[latest
@@ -71,10 +70,9 @@ quit;
 ------------------------------------------------------------------------
 
 [[wizard]]
-Configuring with the Wizard
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Configuring with the Wizard
 
-`Cherokee-Admin` provides a wizard for phpBB that will configure the
+`cherokee-admin` provides a wizard for phpBB that will configure the
 web server appropriately. Just find it under the `Web Applications`
 category, provide some basic information and you are good to go.
 
@@ -128,8 +126,7 @@ by accessing link:http://example.net/[http://example.net/]
 image::media/images/cookbook_phpbb_running.png[phpBB]
 
 
-URL rewrites
-~~~~~~~~~~~~
+== URL rewrites
 To beautify your URLs you will need to write some redirection rules
 and apply some patches. This feature seems to not be supported in
 phpBB, so you will have to download phpBB's `mod_rewrite` module and

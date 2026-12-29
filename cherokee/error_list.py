@@ -58,7 +58,7 @@ e('RRD_DIR_PERMS',
   admin = '/general#tabs_general-0')
 
 e('RRD_MKDIR_WRITE',
-  title = "Cannot create the '%s' directory",
+  title = "Cannot create the '%s' directory; or the directory doesn't have write permissions",
   desc  = SYSTEM_ISSUE,
   admin = '/general#tabs_general-0')
 
@@ -1274,6 +1274,10 @@ e('SSL_NO_ENTROPY',
   title = "Not enough entropy in the pool",
   desc  = SYSTEM_ISSUE)
 
+e('SSL_LOCKS',
+  title = "Could not allocate the OpenSSL lock array",
+  desc  = SYSTEM_ISSUE)
+
 e('SSL_SOCKET',
   title = "Could not get the socket struct: %p",
   desc  = SYSTEM_ISSUE)
@@ -1290,6 +1294,18 @@ e('SSL_ALLOCATE_CTX',
   title = "OpenSSL: Could not allocate OpenSSL context",
   desc  = SYSTEM_ISSUE)
 
+e('SSL_DH',
+  title = "OpenSSL: could not configure Diffie-Hellman parameters",
+  desc  = SYSTEM_ISSUE)
+
+e('SSL_DH_LENGTH',
+  title = "Ignoring unsupported TLS DH length: %d",
+  desc  = "Supported explicit lengths are 2048 and 4096 bits; automatic selection is used instead.")
+
+e('SSL_CIPHERSUITES',
+  title = "OpenSSL: cannot set TLS 1.3 cipher suites '%s': %s",
+  desc  = SYSTEM_ISSUE)
+
 e('SSL_CIPHER',
   title = "OpenSSL: cannot set cipher list '%s': %s",
   desc  = SYSTEM_ISSUE)
@@ -1297,6 +1313,30 @@ e('SSL_CIPHER',
 e('SSL_CERTIFICATE',
   title = "OpenSSL: cannot use certificate file '%s':  %s",
   desc  = "An error occured while trying to load a certificate into the SSL context structure. Most likely the certificate file is wrong or has been corrupted.")
+
+e('SSL_CERT_EXPIRED',
+  title = "TLS certificate for virtual server '%s' has expired (subject '%s', not after %s)",
+  desc  = "Clients will reject the certificate until it is replaced. The server keeps starting so an old certificate can still be diagnosed; rotate it and reload the configuration.")
+
+e('SSL_CERT_NOT_YET_VALID',
+  title = "TLS certificate for virtual server '%s' is not valid yet (subject '%s', not before %s)",
+  desc  = "The certificate validity period starts in the future, so clients will reject it until then. Check the system clock and the certificate dates.")
+
+e('SSL_CERT_EXPIRING',
+  title = "TLS certificate for virtual server '%s' expires soon (subject '%s', not after %s)",
+  desc  = "The certificate is valid for fewer than 30 days. Replace it and restart gracefully before it expires.")
+
+e('SSL_CERT_NO_CHAIN',
+  title = "TLS certificate file for virtual server '%s' contains no intermediate certificates (subject '%s', issuer '%s')",
+  desc  = "The configured certificate is not self-signed and the file holds only the leaf certificate. Clients that do not fetch intermediates themselves will fail to build the chain. Append the intermediate certificates to the same PEM file.")
+
+e('SSL_CHAIN_CERT_EXPIRED',
+  title = "TLS certificate chain for virtual server '%s' contains an expired certificate (subject '%s', not after %s)",
+  desc  = "A certificate loaded as part of the configured chain is no longer valid, so clients that build the chain to a root through it will reject the certificate.")
+
+e('SSL_CHAIN_CERT_NOT_YET_VALID',
+  title = "TLS certificate chain for virtual server '%s' contains a certificate that is not valid yet (subject '%s', not before %s)",
+  desc  = "A certificate loaded as part of the configured chain is not valid until a future date. Check the system clock and the certificate dates.")
 
 e('SSL_KEY',
   title = "OpenSSL: cannot use private key file '%s': %s",
@@ -1306,6 +1346,18 @@ e('SSL_KEY_MATCH',
   title = "OpenSSL: Private key does not match the certificate public key",
   desc  = "The private key must agree with the corresponding public key in the certificate associated with a specific SSL context. Double check both private key and certificate.")
 
+e('SSL_KEY_PERMS',
+  title = "Private key file '%s' is accessible by group or others",
+  desc  = "Anyone who can read the private key can impersonate the server or the upstream client it authenticates. Restrict the file to its owner with chmod 0600. The server still starts.")
+
+e('SSL_KEY_PASSWORD_FILE',
+  title = "Cannot read the TLS private key password file '%s': %s",
+  desc  = "The file configured with ssl_certificate_key_password_file must be a regular single-line file without group or other permissions (0600 or stricter), readable by the user running the server. The passphrase is read before chroot and setuid, used only to load the key and wiped afterwards.")
+
+e('SSL_KEY_PASSWORD_NEEDED',
+  title = "Private key file '%s' is encrypted and no password file is configured",
+  desc  = "Set ssl_certificate_key_password_file on the virtual server to the path of a file (0600) holding the passphrase. Cherokee never prompts on a terminal.")
+
 e('SSL_CA_READ',
   title = "OpenSSL: cannot read trusted CA list '%s': %s",
   desc  = "If this happens, CA certificates for verification purposes cannot be located. It is likely there is a problem with your private key.")
@@ -1313,6 +1365,38 @@ e('SSL_CA_READ',
 e('SSL_CA_LOAD',
   title = "SSL_load_client_CA_file '%s': %s",
   desc  = "A file of PEM formatted certificates should be read to extract data of the certificates found. It is likely there is a problem with your private key.")
+
+e('SSL_CLIENT_CA_NEEDED',
+  title = "TLS client certificate verification requires a CA list file (vserver '%s')",
+  desc  = "Configure ssl_ca_list_file or disable client certificate validation for the virtual server.")
+
+e('SSL_CLIENT_CA',
+  title = "OpenSSL: cannot load the trusted CA '%s' for upstream TLS: %s",
+  desc  = "The tls_ca_file of a source must be a PEM file with CA certificates or a hashed CA directory.")
+
+e('SSL_CLIENT_CERT',
+  title = "OpenSSL: cannot use upstream client certificate file '%s': %s",
+  desc  = "The tls_client_cert of a source must be a PEM file with the client certificate and its chain.")
+
+e('SSL_CLIENT_KEY',
+  title = "OpenSSL: cannot use upstream client private key file '%s': %s",
+  desc  = "The tls_client_key of a source must be an unencrypted PEM private key matching the client certificate.")
+
+e('SSL_CLIENT_KEY_MATCH',
+  title = "OpenSSL: upstream client private key does not match its certificate",
+  desc  = "The tls_client_key of a source must match the public key of the certificate configured with tls_client_cert.")
+
+e('SSL_CLIENT_CERT_PAIR',
+  title = "Upstream TLS client certificate and key must be configured together",
+  desc  = "Set both tls_client_cert and tls_client_key on the source, or neither of them.")
+
+e('SSL_CLIENT_VERIFY_UNSUPPORTED',
+  title = "Upstream TLS certificate verification requires OpenSSL 1.0.2 or newer",
+  desc  = "This build cannot verify the host name of an upstream TLS server. Upgrade OpenSSL or disable the check explicitly with tls_verify = 0.")
+
+e('SOURCE_TLS_CRYPTOR',
+  title = "Source '%s' uses TLS but its configuration or TLS backend failed",
+  desc  = "Check the tls_* keys of the source and make sure a TLS backend is enabled with server!tls.")
 
 e('SSL_SESSION_ID',
   title = "Unable to set SSL session-id context for '%s': %s",
@@ -1330,9 +1414,69 @@ e('SSL_FD',
   title = "OpenSSL: cannot set fd(%d): %s",
   desc  = SYSTEM_ISSUE)
 
-e('SSL_INIT',
-  title = "Init OpenSSL: %s",
+e('SSL_HANDSHAKE',
+  title = "TLS handshake failed (%s): %s",
   desc  = SYSTEM_ISSUE)
+
+e('SSL_HANDSHAKE_PROTOCOL',
+  title = "TLS handshake failed, protocol mismatch (%s): %s",
+  desc  = "The client and the server could not agree on a TLS version, or the client did not speak TLS on a TLS port. Protocol versions are a server-wide setting.")
+
+e('SSL_HANDSHAKE_ALPN',
+  title = "TLS handshake failed, ALPN negotiation failed (%s): %s",
+  desc  = "The peer did not accept HTTP/1.1 through ALPN. Cherokee advertises HTTP/1.1 only, both as a server and towards TLS upstream sources, so a client or upstream that offers only other protocols (for example h2) is refused.")
+
+e('SSL_HANDSHAKE_CIPHER',
+  title = "TLS handshake failed, no shared cipher (%s): %s",
+  desc  = "No cipher suite in common between the client and the server. Check the server-wide TLS 1.3 cipher suites and the per-virtual-server ssl_ciphers lists.")
+
+e('SSL_HANDSHAKE_CERTIFICATE',
+  title = "TLS handshake failed, certificate verification failed (%s): %s",
+  desc  = "A certificate did not pass verification: the client certificate against the configured CA list, or the upstream server certificate against tls_ca_file and its host name.")
+
+e('SSL_HANDSHAKE_EOF',
+  title = "TLS handshake failed, connection closed (%s): %s",
+  desc  = "The client closed the connection before the TLS handshake completed.")
+
+e('SSL_HANDSHAKE_SUPPRESSED',
+  title = "TLS handshake failures (%s) not logged: %d in the previous interval",
+  desc  = "The same TLS handshake failure repeated more often than the log rate limit allows. Further occurrences are counted and reported once the interval rolls over.")
+
+e('SSL_OCSP_CONFIG',
+  title = "OCSP stapling disabled for vserver '%s': %s",
+  desc  = "The OCSP responder could not be set up. Check ssl_ocsp_responder, the certificate chain and that the responder URL is a plain http:// URL. TLS handshakes of the virtual server continue without a stapled response.")
+
+e('SSL_OCSP_FETCH',
+  title = "OCSP stapling refresh failed for vserver '%s': %s",
+  desc  = "The OCSP responder could not be reached or returned an unusable response. The previously stapled response, if it is still valid, keeps being served; otherwise handshakes continue without one. Failures of one virtual server are logged at most once every five minutes.")
+
+e('SSL_OCSP_REVOKED',
+  title = "OCSP responder reports the certificate of vserver '%s' as revoked",
+  desc  = "The stapled response marks the server certificate as revoked, so clients that check it will reject the connection. Replace the certificate.")
+
+e('SSL_OCSP_NO_TLS',
+  title = "OCSP stapling is enabled for vserver '%s' but it has no TLS certificate configured",
+  desc  = "ssl_ocsp_stapling has no effect on virtual servers that do not serve TLS. Configure ssl_certificate_file and ssl_certificate_key_file or disable ssl_ocsp_stapling.")
+
+e('SSL_TICKET_KEY_CONFIG',
+  title = "TLS ticket key configuration error: %s",
+  desc  = "Check the server!tls!ticket_key_file and server!tls!ticket_key_generate settings. A configured ticket key file must exist, be a regular file holding exactly the number of random bytes the TLS library expects (48 for OpenSSL 1.x, 3.0 and LibreSSL; 80 for OpenSSL 3.2 and newer) and be usable by a TLS library that supports static ticket keys.")
+
+e('SSL_TICKET_KEY_READ',
+  title = "Cannot read the TLS ticket key file '%s': %s",
+  desc  = "The file configured with server!tls!ticket_key_file must be a regular file holding exactly the random bytes the TLS library expects (for example the output of 'openssl rand 48', or 80 bytes on OpenSSL 3.2 and newer), readable by the user running the server. Set server!tls!ticket_key_generate to 1 to create it automatically when it is missing.")
+
+e('SSL_TICKET_KEY_CREATE',
+  title = "Cannot create the TLS ticket key file '%s': %s",
+  desc  = "server!tls!ticket_key_generate creates the configured file with mode 0600 when it is missing. The file could not be created or linked into place; check that the directory exists and is writable by the user running the server.")
+
+e('SSL_TICKET_KEY_PERMS',
+  title = "TLS ticket key file '%s' is accessible by group or others",
+  desc  = "Anyone who can read the ticket key can decrypt and forge session tickets. Restrict the file to its owner with chmod 0600.")
+
+e('SSL_SESSION_TIMEOUT',
+  title = "Invalid TLS session timeout '%s': it must be a positive number of seconds",
+  desc  = "server!tls!session_timeout sets the session and ticket lifetime in seconds for TLS 1.2 and TLS 1.3. The default is 300.")
 
 e('SSL_SW_DEFAULT',
   title = "SSL_write: unknown errno: ${errno}",
@@ -1354,14 +1498,6 @@ e('SSL_CREATE_CTX',
   title = "OpenSSL: Unable to create a new SSL context: %s",
   desc  = SYSTEM_ISSUE)
 
-e('SSL_CTX_LOAD',
-  title = "OpenSSL: '%s': %s",
-  desc  = SYSTEM_ISSUE)
-
-e('SSL_CTX_SET',
-  title = "OpenSSL: cannot set certificate verification paths: %s",
-  desc  = SYSTEM_ISSUE)
-
 e('SSL_SNI_SRV',
   title = "OpenSSL: Could not set SNI server name: %s",
   desc  = SYSTEM_ISSUE)
@@ -1370,10 +1506,77 @@ e('SSL_CONNECT',
   title = "OpenSSL: cannot connect: %s",
   desc  = SYSTEM_ISSUE)
 
-e('SSL_PKCS11',
-  title = "Could not init pkcs11 engine",
+e('SSL_GROUPS',
+  title = "OpenSSL: cannot set TLS group list '%s': %s",
+  desc  = "server!tls!groups must be a colon-separated list of key-exchange group names supported by the TLS library, such as X25519:P-256:P-384.")
+
+e('SSL_GROUPS_UNSUPPORTED',
+  title = "TLS group selection is not supported by the TLS library in use",
+  desc  = "server!tls!groups requires a TLS library with group list support (OpenSSL 1.0.2 or newer, or LibreSSL). Remove the setting or rebuild with a supported TLS library.")
+
+e('SSL_SECURITY_LEVEL',
+  title = "Invalid TLS security level '%s': expected an integer from 0 to 5",
+  desc  = "server!tls!security_level sets the OpenSSL security level for TLS handshakes. Valid values range from 0 (permissive) to 5 (strict); values outside that range or non-numeric values abort startup.")
+
+e('SSL_SECURITY_LEVEL_UNSUPPORTED',
+  title = "TLS security level configuration is not supported by the TLS library in use",
+  desc  = "server!tls!security_level requires a TLS library with security level support (OpenSSL 1.1.0 or newer, or LibreSSL 3.8 or newer). Remove the setting or rebuild with a supported TLS library.")
+
+e('SSL_DH_UNSUPPORTED',
+  title = "Diffie-Hellman parameters are not supported by the TLS library in use",
+  desc  = "This build links against a TLS library compiled without Diffie-Hellman support (OPENSSL_NO_DH). Remove server!tls!dh_param2048 and server!tls!dh_param4096 and explicit vserver!N!ssl_dh_length values, or rebuild with a TLS library that supports DH.")
+
+e('HANDLER_STREAMING_RATE',
+  title = "Invalid streaming 'rate' value '%s': expected a boolean (0 or 1)",
+  desc  = "The streaming handler 'rate' property enables or disables media-aware bandwidth pacing. Set it to 0 or 1.")
+
+e('HANDLER_STREAMING_RATE_FACTOR',
+  title = "Invalid streaming 'rate_factor' value '%s': expected a number between 1.0 and 10.0",
+  desc  = "The streaming handler 'rate_factor' property multiplies the media bitrate to compute the pacing rate. Values outside the range 1.0 to 10.0 abort configuration.")
+
+e('HANDLER_STREAMING_RATE_BOOST',
+  title = "Invalid streaming 'rate_boost' value '%s': expected a number between 0 and 600 seconds",
+  desc  = "The streaming handler 'rate_boost' property sets the initial burst, in seconds of media, before pacing starts. Values outside the range 0 to 600 abort configuration.")
+
+e('HANDLER_STREAMING_RATE_CAP',
+  title = "Invalid streaming 'rate_cap' value '%s': expected an integer between 0 and 2147483647 bits/s",
+  desc  = "The streaming handler 'rate_cap' property sets a hard per-connection bandwidth ceiling in bits per second, or 0 for no ceiling. Values outside the range 0 to 2147483647 abort configuration.")
+e('ENCODER_BAD_LEVEL',
+  title = "Invalid compression level '%s': expected an integer from 0 to 9",
+  desc  = "The compression_level setting of the gzip or deflate encoder must be an integer from 0 (no compression) to 9 (best compression). Invalid values are rejected when the configuration is loaded.")
+
+e('ENCODER_HEADER',
+  title = "deflateSetHeader(): %s",
   desc  = SYSTEM_ISSUE)
 
-e('SSL_DEFAULTS',
-  title = "Could not set all defaults",
+e('ENCODER_BROTLI_QUALITY',
+  title = "Invalid Brotli quality '%s': expected an integer from 0 to 11",
+  desc  = "The quality setting of the brotli encoder must be an integer from 0 to 11. Invalid values are rejected when the configuration is loaded.")
+
+e('ENCODER_BROTLI_LGWIN',
+  title = "Invalid Brotli lgwin '%s': expected an integer from 10 to 24",
+  desc  = "The lgwin setting of the brotli encoder must be an integer from 10 to 24. Invalid values are rejected when the configuration is loaded.")
+
+e('ENCODER_BROTLI_INIT',
+  title = "Brotli encoder initialization failed",
+  desc  = SYSTEM_ISSUE)
+
+e('ENCODER_BROTLI_PARAM',
+  title = "Brotli encoder rejected a configuration parameter",
+  desc  = SYSTEM_ISSUE)
+
+e('ENCODER_BROTLI_ENCODE',
+  title = "Brotli compression failed",
+  desc  = SYSTEM_ISSUE)
+
+e('ENCODER_ZSTD_LEVEL',
+  title = "Invalid Zstandard level '%s'",
+  desc  = "The level setting of the zstd encoder must be an integer within the range accepted by the linked libzstd (ZSTD_minCLevel() to ZSTD_maxCLevel()). Invalid values are rejected when the configuration is loaded.")
+
+e('ENCODER_ZSTD_INIT',
+  title = "Zstandard encoder initialization failed",
+  desc  = SYSTEM_ISSUE)
+
+e('ENCODER_ZSTD_ENCODE',
+  title = "Zstandard compression failed: %s",
   desc  = SYSTEM_ISSUE)

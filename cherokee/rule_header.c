@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -41,23 +41,34 @@ match_regex (cherokee_rule_header_t  *rule,
              cherokee_connection_t   *conn,
              cherokee_config_entry_t *ret_conf)
 {
-	int      re;
-	ret_t    ret;
-	char    *info     = NULL;
-	cuint_t  info_len = 0;
+	int               re;
+	ret_t             ret;
+	char             *info     = NULL;
+	cuint_t           info_len = 0;
+	cherokee_buffer_t combined = CHEROKEE_BUF_INIT;
 
 	UNUSED(ret_conf);
 
 	/* Find the header
 	 */
-	ret = cherokee_header_get_known (&conn->header,
-	                                 rule->header,
-	                                 &info, &info_len);
+	if (cherokee_header_known_count (&conn->header, rule->header) > 1) {
+		ret = cherokee_header_copy_known_all (&conn->header, rule->header, &combined);
+		if (ret != ret_ok) {
+			cherokee_buffer_mrproper (&combined);
+			return ret_not_found;
+		}
+		info     = combined.buf;
+		info_len = combined.len;
+	} else {
+		ret = cherokee_header_get_known (&conn->header,
+		                                 rule->header,
+		                                 &info, &info_len);
 
-	if ((ret != ret_ok) || (info == NULL)) {
-		TRACE (ENTRIES, "Request '%s'; couldn't find header(%d)\n",
-		       conn->request.buf, rule->header);
-		return ret_not_found;
+		if ((ret != ret_ok) || (info == NULL)) {
+			TRACE (ENTRIES, "Request '%s'; couldn't find header(%d)\n",
+			       conn->request.buf, rule->header);
+			return ret_not_found;
+		}
 	}
 
 	/* Check whether it matches
@@ -65,6 +76,8 @@ match_regex (cherokee_rule_header_t  *rule,
 	re = pcre_exec (rule->pcre, NULL,
 	                info, info_len,
 	                0, 0, NULL, 0);
+
+	cherokee_buffer_mrproper (&combined);
 
 	if (re < 0) {
 		TRACE (ENTRIES, "Request '%s' didn't match header(%d) with '%s'\n",

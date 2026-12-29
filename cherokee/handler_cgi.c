@@ -6,7 +6,7 @@
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *      Daniel Silverstone <dsilvers@digital-scurf.org>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -304,10 +304,18 @@ cherokee_handler_cgi_add_env_pair (cherokee_handler_cgi_base_t *cgi_base,
 	if (entry == NULL)
 		return;
 
-	memcpy (entry, name, name_len);
+	if (name_len > 0) {
+		memcpy (entry, name, name_len);
+	}
 	entry[name_len] = '=';
 
-	memcpy (entry + name_len + 1, content, content_len);
+	if (content_len > 0) {
+		if (content == NULL) {
+			free (entry);
+			return;
+		}
+		memcpy (entry + name_len + 1, content, content_len);
+	}
 
 	entry[name_len+content_len+1] = '\0';
 

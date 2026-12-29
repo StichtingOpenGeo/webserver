@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -46,7 +46,9 @@ typedef enum {
 
 typedef struct {
 	off_t                    len;
+	off_t                    max_len;
 	cherokee_boolean_t       has_info;
+	cherokee_boolean_t       too_large;
 	cherokee_post_encoding_t encoding;
 	cherokee_post_rh_phase_t read_header_phase;
 	cherokee_buffer_t        read_header_100cont;

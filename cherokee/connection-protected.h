@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -93,6 +93,7 @@ typedef enum {
 #define conn_op_cant_encoder      (1 << 5)
 #define conn_op_got_eof           (1 << 6)
 #define conn_op_chunked_formatted (1 << 7)
+#define conn_op_tls_shutdown_wait (1 << 8)
 
 typedef cuint_t cherokee_connection_options_t;
 
@@ -119,6 +120,19 @@ struct cherokee_connection {
 	cherokee_http_upgrade_t       upgrade;
 	cherokee_connection_options_t options;
 	cherokee_handler_t           *handler;
+
+	/* TLS session details, filled once the handshake completes.
+	 * Consumers must check socket.is_tls: the fields are cleared when
+	 * the connection is recycled.
+	 */
+	struct {
+		cherokee_buffer_t     protocol;      /* TLSv1.2, TLSv1.3 */
+		cherokee_buffer_t     cipher;        /* TLS_AES_256_GCM_SHA384 */
+		cherokee_buffer_t     sni;           /* requested server name */
+		cherokee_buffer_t     client_verify; /* OK, NONE or verify error */
+		cherokee_buffer_t     client_dn;     /* client certificate subject */
+		cherokee_boolean_t    session_reused;
+	} tls;
 
 	cherokee_logger_t            *logger_ref;
 	cherokee_buffer_t             logger_real_ip;
@@ -261,6 +275,13 @@ ret_t cherokee_connection_clean_close            (cherokee_connection_t  *conn);
  */
 ret_t cherokee_connection_shutdown_wr            (cherokee_connection_t *conn);
 ret_t cherokee_connection_linger_read            (cherokee_connection_t *conn);
+
+/* Whether the connection completed a TLS handshake. Unlike
+ * socket.is_tls, which phase_shutdown clears to stop TLS I/O, this
+ * stays true while the connection is closing, so loggers and
+ * connection info can still tell HTTPS from HTTP.
+ */
+cherokee_boolean_t cherokee_connection_used_tls  (cherokee_connection_t *conn);
 
 /* Connection I/O
  */

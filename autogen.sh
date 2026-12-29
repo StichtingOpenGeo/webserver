@@ -1,195 +1,178 @@
 #!/bin/sh
 # Run this to generate all the initial makefiles, etc.
 
-# Exit on error
-#set -e
+set -e
 
 # Exit on pipe fails (if possible)
 ( set -o pipefail 2> /dev/null ) || true
 
 # Basedir
-srcdir=`dirname $0`
+srcdir=$(dirname "$0")
 test -z "$srcdir" && srcdir=.
+case "$srcdir" in
+    /*) ;;
+    *) srcdir=$(cd "$srcdir" && pwd) ;;
+esac
 
-ORIGDIR=`pwd`
-cd $srcdir
+ORIGDIR=$(pwd)
+cd "$srcdir"
 PROJECT=cherokee
 
-#include our own macros
-if test x"$ACLOCAL_FLAGS" != "x"; then
-    ACLOCAL_FLAGS="$ACLOCAL_FLAGS -I m4"
-else
-    ACLOCAL_FLAGS="-I m4"
-fi
+# Include the project m4 macros
+ACLOCAL_FLAGS="${ACLOCAL_FLAGS:+$ACLOCAL_FLAGS }-I m4"
 
 # Check for the tools
 DIE=0
 
-test -z "$AUTOMAKE" && AUTOMAKE=automake
-test -z "$ACLOCAL" && ACLOCAL=aclocal
-test -z "$AUTOCONF" && AUTOCONF=autoconf
-test -z "$AUTOHEADER" && AUTOHEADER=autoheader
+: "${AUTOMAKE:=automake}"
+: "${ACLOCAL:=aclocal}"
+: "${AUTOCONF:=autoconf}"
+: "${AUTOHEADER:=autoheader}"
 
-if hash glibtool 2>&-; then
- test -z "$LIBTOOL" && LIBTOOL=glibtool
- test -z "$LIBTOOLIZE" && LIBTOOLIZE=glibtoolize
+if command -v glibtool >/dev/null 2>&1; then
+    : "${LIBTOOL:=glibtool}"
+    : "${LIBTOOLIZE:=glibtoolize}"
 else
- test -z "$LIBTOOL" && LIBTOOL=libtool
- test -z "$LIBTOOLIZE" && LIBTOOLIZE=libtoolize
+    : "${LIBTOOL:=libtool}"
+    : "${LIBTOOLIZE:=libtoolize}"
 fi
 
-($AUTOCONF --version) < /dev/null > /dev/null 2>&1 || {
-    echo
-    echo "You must have autoconf installed to compile $PROJECT."
-    echo "Download the appropriate package for your distribution,"
-    echo "or get the source tarball at ftp://ftp.gnu.org/pub/gnu/"
+version_ge() {
+    awk -v have="$1" -v need="$2" 'BEGIN {
+        n = split(have, h, ".");
+        m = split(need, r, ".");
+        for (i = 1; i <= (n > m ? n : m); i++) {
+            hv = (i <= n ? h[i] + 0 : 0);
+            rv = (i <= m ? r[i] + 0 : 0);
+            if (hv > rv) exit 0;
+            if (hv < rv) exit 1;
+        }
+        exit 0;
+    }'
+}
+
+extract_version() {
+    "$1" --version 2>/dev/null | sed -n \
+        '1s/^[^0-9]*\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,2\}\).*/\1/p'
+}
+
+if ! "$AUTOCONF" --version >/dev/null 2>&1; then
+    printf '\nYou must have autoconf installed to compile %s.\n' "$PROJECT"
+    printf 'Install the autoconf package for your distribution.\n'
     DIE=1
-}
+else
+    ac_version=$(extract_version "$AUTOCONF")
+    if ! version_ge "${ac_version:-0}" 2.71; then
+        printf '\nautoconf 2.71 or newer is required (found %s).\n' "${ac_version:-unknown}"
+        DIE=1
+    fi
+fi
 
-($LIBTOOL --version) < /dev/null > /dev/null 2>&1 || {
-    echo
-    echo "You must have libtool installed to compile $PROJECT."
-    echo "Download the appropriate package for your distribution, or"
-    echo "get http://ftp.gnu.org/gnu/libtool/libtool-2.2.6a.tar.gz"
-    echo "(or a newer version if it is available)"
+if ! "$LIBTOOL" --version >/dev/null 2>&1; then
+    printf '\nYou must have libtool installed to compile %s.\n' "$PROJECT"
+    printf 'Install the libtool package for your distribution.\n'
     DIE=1
-}
+else
+    lt_version=$(extract_version "$LIBTOOL")
+    if ! version_ge "${lt_version:-0}" 2.4.2; then
+        printf '\nlibtool 2.4.2 or newer is required (found %s).\n' "${lt_version:-unknown}"
+        DIE=1
+    fi
+fi
 
-($AUTOMAKE --version) < /dev/null > /dev/null 2>&1 || {
-    echo
-    echo "You must have automake installed to compile $PROJECT."
-    echo "Download the appropriate package for your distribution, or"
-    echo "get http://ftp.gnu.org/gnu/automake/automake-1.10.2.tar.gz"
-    echo "(or a newer version if it is available)"
+if ! "$AUTOMAKE" --version >/dev/null 2>&1; then
+    printf '\nYou must have automake installed to compile %s.\n' "$PROJECT"
+    printf 'Install the automake package for your distribution.\n'
     DIE=1
-}
+else
+    am_version=$(extract_version "$AUTOMAKE")
+    if ! version_ge "${am_version:-0}" 1.11.2; then
+        printf '\nautomake 1.11.2 or newer is required (found %s).\n' "${am_version:-unknown}"
+        DIE=1
+    fi
+fi
 
-echo -n "Checking for python2 binary ..."
-	
-hash python2 2>&- || {
-
-	echo " NOT found."
-
-	PYTHON2EXISTS=false
-	
-	for python2 in python2.7 python2.6 python2.5 python2.4; do
-		echo -n "  Checking for $python2 ..."
-		hash $python2 2>&-
-		STATUS=$?
-
-		if [ $STATUS -eq 0 ]
-		then
-			echo " found. :)"
-			PYTHON2EXISTS=true
-			PYTHON2BIN=$(which $python2)
-			
-			prompt=$(echo -n "Create symlink from $PYTHON2BIN to /usr/local/bin/python2? [Yes|no] ")
-			
-			read -p "$prompt" CREATESYMLINK
-			CREATESYMLINK=${CREATESYMLINK:-no}
-
-			if [ "$CREATESYMLINK" = "Yes" ] || [ "$CREATESYMLINK" = "yes" ] || [ "$CREATESYMLINK" = "Y" ] || [ "$CREATESYMLINK" = "y" ]
-			then
-				echo "Symlinking $PYTHON2BIN to /usr/local/bin/python2"
-				ln -s $PYTHON2BIN /usr/local/bin/python2
-			else
-				echo ""
-				echo "Exiting:"
-				echo "  A python2 symlink to a Python 2.x binary (e.g. $PYTHON2BIN) is required to continue."
-				echo "  Please use a Python installation script of your choice that will create the required"
-				echo "  symlink or manually create a symlink in a location accessible from your \$PATH environment"
-				echo "  variable and then rerun this script."
-				DIE=1
-			fi
-			break
-		else
-			echo " NOT found."
-		fi
-	done
-
-	if [ "$PYTHON2EXISTS" = "false" ]
-	then
-		echo "No compatible Python 2.x binary found. Exiting."
-		DIE=1
-	fi
-}
-echo ""
-
-if test "$DIE" -eq 1; then
+printf 'Checking for Python 3.8+ ...'
+python_ok=no
+if [ -n "${PYTHON3:-}" ] && command -v "$PYTHON3" >/dev/null 2>&1 && \
+   "$PYTHON3" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+    python_ok=yes
+else
+    for candidate in python3 python3.16 python3.15 python3.14 python3.13 \
+                     python3.12 python3.11 python3.10 python3.9 python3.8; do
+        if command -v "$candidate" >/dev/null 2>&1 && \
+           "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+            PYTHON3="$candidate"
+            python_ok=yes
+            break
+        fi
+    done
+fi
+if [ "$python_ok" = yes ]; then
+    printf ' found (%s).\n' "$(command -v "$PYTHON3")"
+else
+    printf ' NOT found.\n'
+    printf 'Python 3.8 or newer is required to bootstrap the build.\n'
     exit 1
 fi
 
-# Exit on error
-set -e
+if [ "$DIE" -ne 0 ]; then
+    exit 1
+fi
 
-# Update the POTFILES.in
-echo "Generating a fresh po/admin/POTFILES.in file.."
-po/admin/generate_POTFILESin.py > po/admin/POTFILES.in
+# Update po/admin/POTFILES.in atomically
+printf 'Generating a fresh po/admin/POTFILES.in file..\n'
+POTFILES_TMP="po/admin/POTFILES.in.tmp.$$"
+trap 'rm -f "$POTFILES_TMP"' 0 1 2 15
+"$PYTHON3" po/admin/generate_POTFILESin.py > "$POTFILES_TMP"
+mv "$POTFILES_TMP" po/admin/POTFILES.in
+trap - 0 1 2 15
 
 # No arguments warning
-if test -z "$*"; then
-    echo "WARNING: I'm going to run ./configure with no arguments - if you wish "
-    echo "to pass any to it, please specify them on the $0 command line."
-    echo
+if [ "$#" -eq 0 ]; then
+    printf 'WARNING: I am going to run ./configure with no arguments - if you wish\n'
+    printf 'to pass any to it, please specify them on the %s command line.\n' "$0"
+    printf '\n'
 fi
 
-case $CC in
-*xlc | *xlc\ * | *lcc | *lcc\ *) am_opt=--include-deps;;
+am_opt=
+case "${CC:-}" in
+    *xlc | *xlc\ * | *lcc | *lcc\ *) am_opt=--include-deps ;;
 esac
 
-if test -z "$ACLOCAL_FLAGS"; then
-
-	acdir=`$ACLOCAL --print-ac-dir`
-     m4list="etr_socket_nsl.m4 network.m4 sendfile_samba.m4 pwd_grp.m4 mysql.m4"
-
-	for file in $m4list
-	do
-		if [ ! -f "$acdir/$file" ]; then
-			echo "WARNING: aclocal's directory is $acdir, but..."
-			echo "         no file $acdir/$file"
-			echo "         You may see fatal macro warnings below."
-			echo "         If these files are installed in /some/dir, set the ACLOCAL_FLAGS "
-			echo "         environment variable to \"-I /some/dir\", or install"
-			echo "         $acdir/$file."
-			echo ""
-		fi
-	done
-fi
-
 # Libtool
-if grep "^AM_PROG_LIBTOOL" configure.ac >/dev/null; then
-  echo "Running: libtoolize --force --copy..."
-  $LIBTOOLIZE --force --copy
+if grep -Eq '^[[:space:]]*(AM_PROG_LIBTOOL|LT_INIT)' configure.ac; then
+    printf 'Running: %s --force --copy...\n' "$LIBTOOLIZE"
+    "$LIBTOOLIZE" --force --copy
 fi
 
 # Aclocal
-echo "Running: $ACLOCAL $ACLOCAL_FLAGS..."
+printf 'Running: %s %s...\n' "$ACLOCAL" "$ACLOCAL_FLAGS"
 rm -f aclocal.m4
 $ACLOCAL $ACLOCAL_FLAGS
 
 # Autoheader
-if grep "^AC_CONFIG_HEADERS" configure.ac >/dev/null; then
-  echo "Running: autoheader..."
-  $AUTOHEADER
+if grep '^AC_CONFIG_HEADERS' configure.ac >/dev/null; then
+    printf 'Running: %s...\n' "$AUTOHEADER"
+    "$AUTOHEADER"
 fi
 
 # Automake
 # --foreign = Do not enforce GNU standards
 #             (ChangeLog, NEWS, THANKS, etc. files)
-echo "Running: automake -a $am_opt..."
+printf 'Running: %s -a --foreign %s...\n' "$AUTOMAKE" "$am_opt"
 $AUTOMAKE -a --foreign $am_opt
 
 # Autoconf
-echo "Running: autoconf..."
-$AUTOCONF
+printf 'Running: %s...\n' "$AUTOCONF"
+"$AUTOCONF"
 
 # ./configure
-if test x$NO_CONFIGURE != x; then
-  exit;
+if [ -n "${NO_CONFIGURE:-}" ]; then
+    exit 0
 fi
 
-cd $ORIGDIR
-$srcdir/configure "$@"
+cd "$ORIGDIR"
+"$srcdir/configure" "$@"
 
-echo
-echo "Now type 'make' to compile $PROJECT."
+printf '\nNow type '\''make'\'' to compile %s.\n' "$PROJECT"

@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -209,6 +209,7 @@ cherokee_http_code_to_string (cherokee_http_t code, const char **str)
 	case http_see_other:                *str = http_see_other_string; break;
 	case http_not_modified:             *str = http_not_modified_string; break;
 	case http_temporary_redirect:       *str = http_temporary_redirect_string; break;
+	case http_permanent_redirect:       *str = http_permanent_redirect_string; break;
 	case http_multiple_choices:         *str = http_multiple_choices_string; break;
 	case http_use_proxy:                *str = http_use_proxy_string; break;
 
@@ -294,6 +295,7 @@ cherokee_http_code_copy (cherokee_http_t code, cherokee_buffer_t *buf)
 		entry_code (see_other);
 		entry_code (not_modified);
 		entry_code (temporary_redirect);
+		entry_code (permanent_redirect);
 		entry_code (multiple_choices);
 		entry_code (use_proxy);
 

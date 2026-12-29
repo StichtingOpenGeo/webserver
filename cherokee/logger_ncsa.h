@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -25,8 +25,9 @@
 #ifndef CHEROKEE_LOGGER_NCSA_H
 #define CHEROKEE_LOGGER_NCSA_H
 
-#include <time.h>
 #include "common-internal.h"
+
+#include <time.h>
 #include "connection.h"
 #include "logger.h"
 #include "logger_writer.h"

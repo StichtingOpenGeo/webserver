@@ -1,10 +1,7 @@
-== link:index.html[Index] -> link:config.html[Configuration]
-////
-Last checked: 2011/02/17 Cherokee 1.0.21b
-////
+= Configuration Walkthrough
 
-Configuration Walkthrough
--------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:config.html[Configuration]
 
 This section briefly describes a typical usage of the administration
 web interface provided by
@@ -18,17 +15,9 @@ We will first show a quick overview of the available options, followed
 by a simple walkthrough. You can learn more about the options in their
 specific documentation entries.
 
-You can also take a quick look at the
-link:http://www.cherokee-project.com/screencasts.html#intro[introductory
-screencast].
-
-image:media/images/screencast.png["introductory screencast",
-link="http://www.cherokee-project.com/screencasts.html#intro"]
-
 
 [[overview]]
-Overview
-~~~~~~~~
+== Overview
 * link:config_index.html[Home]:
   This is the initial screen of cherokee-admin. From here you will be
   able to launch and stop the webserver, change the language of the
@@ -57,14 +46,12 @@ Overview
   instance, PHP.
 
 * link:config_advanced.html[Advanced]:
-  This is to configure the most complex parameters of the server and how
-  it interacts with the operating system. If you are unsure about any of
-  the options here, better not mingle with them. Default values should
-  work just fine.
+  This section configures the most complex parameters of the server and
+  how it interacts with the operating system. The defaults work for most
+  setups; touch these when you have a reason to.
 
 [[walkthrough]]
-Walkthrough
-~~~~~~~~~~~
+== Walkthrough
 There is very little set up you must do to have a perfectly functional
 web server out of the box. Cherokee's default configuration can be
 used to serve any typical static website. For dynamic contents you
@@ -98,8 +85,7 @@ link:other_bundle_cherokee-admin-launcher.html[cherokee-admin-launcher].
 
 
 [[auto-launch]]
-Launching the admin through cherokee-admin-launcher
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+=== Launching the admin through cherokee-admin-launcher
 
 Assuming you are using a desktop environment on the same host where
 Cherokee is installed, you can follow the launcher approach.
@@ -119,8 +105,7 @@ and run `cherokee-admin` directly. If this is not your case, you can
 skip the details for the manual launch.
 
 [[manual-launch]]
-Manually launching cherokee-admin
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+=== Manually launching cherokee-admin
 
 ----
 # cherokee-admin
@@ -147,8 +132,7 @@ server unless they have access to the password. This is also very
 useful to allow temporary access to a remote administrator.
 
 [[cherokee-admin]]
-cherokee-admin
-^^^^^^^^^^^^^^
+=== cherokee-admin
 
 If your user doesn't have enough privileges you will be notified. Also
 if no configuration file exists you will be prompted to create one

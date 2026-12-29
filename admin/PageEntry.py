@@ -5,7 +5,7 @@
 # Authors:
 #      Alvaro Lopez Ortega <alvaro@alobbs.com>
 #
-# Copyright (C) 2001-2014 Alvaro Lopez Ortega
+# Copyright (C) 2001-2026 Alvaro Lopez Ortega
 #
 # This program is free software; you can redistribute it and/or
 # modify it under the terms of version 2 of the GNU General Public
@@ -43,7 +43,7 @@ URL_FLCACHE_APPLY   = r'^/vserver/([\d]+)/rule/content/([\d]+)/apply/flcache'
 
 NOTE_TIMEOUT         = N_('Apply a custom timeout to the connections matching this rule.')
 NOTE_HANDLER         = N_('How the connection will be handled.')
-NOTE_HTTPS_ONLY      = N_('Enable to allow access to the resource only by https.')
+NOTE_HTTPS_ONLY      = N_('Redirect plain HTTP requests to the HTTPS listener with 308 and serve the resource only over HTTPS.')
 NOTE_ALLOW_FROM      = N_('List of IPs and subnets allowed to access the resource.')
 NOTE_VALIDATOR       = N_('Which, if any, will be the authentication method.')
 NOTE_EXPIRATION      = N_('Points how long the files should be cached')

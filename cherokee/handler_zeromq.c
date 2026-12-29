@@ -110,7 +110,7 @@ cherokee_handler_zeromq_read_post (cherokee_handler_zeromq_t *hdl)
 		return ret_error;
 	}
 
-	TRACE (ENTRIES, "Post contains: '%s'\n", post->buf);
+	// TRACE (ENTRIES, "Post contains: '%s'\n", post->buf);
 
 	re = cherokee_post_read_finished (&conn->post);
 	ret = re ? ret_ok : ret_eagain;
@@ -145,7 +145,8 @@ cherokee_handler_zeromq_read_post (cherokee_handler_zeromq_t *hdl)
 		cherokee_buffer_clean (tmp);
 		cherokee_buffer_add   (tmp, conn->request.buf + len,
 									conn->request.len - len);
-
+		
+		TRACE(ENTRIES, "ZeroMQ Connected to '%s'\n", props->endpoint.buf);
 		TRACE(ENTRIES, "ZeroMQ: incomming path '%s'\n", tmp->buf);
 
 		zmq_msg_init_size (&envelope, tmp->len);
@@ -289,6 +290,8 @@ cherokee_handler_zeromq_configure (cherokee_config_node_t *conf,
 	if (zmq_connect (props->socket, props->endpoint.buf) != 0) {
 		TRACE(ENTRIES, "ZeroMQ Connect: can't connect to '%s'\n", props->endpoint.buf);
 		return ret_error;
+	} else {
+		TRACE(ENTRIES, "ZeroMQ Connected to '%s'\n", props->endpoint.buf);
 	}
 	
 	return ret_ok;

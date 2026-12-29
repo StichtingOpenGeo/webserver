@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -55,6 +55,7 @@
 #include "config_node.h"
 #include "version.h"
 #include "cryptor.h"
+#include "ocsp.h"
 #include "logger_writer.h"
 #include "collector.h"
 #include "post_track.h"
@@ -112,6 +113,7 @@ struct cherokee_server {
 	/* Extensions
 	 */
 	cherokee_cryptor_t        *cryptor;
+	cherokee_ocsp_pool_t      *ocsp;
 	cherokee_post_track_t     *post_track;
 	cherokee_collector_t      *collector;
 

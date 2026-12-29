@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -26,6 +26,8 @@
 #define CHEROKEE_H
 
 #define CHEROKEE_INSIDE_CHEROKEE_H 1
+
+#include <cherokee/cherokee-config.h>
 
 /* Base library
  */
@@ -52,6 +54,7 @@
 #include <cherokee/iocache.h>
 #include <cherokee/module.h>
 #include <cherokee/cryptor.h>
+#include <cherokee/ocsp.h>
 
 /* Server library
  */
@@ -73,7 +76,6 @@
 
 /* Config library
  */
-#include <cherokee/admin_client.h>
 #include <cherokee/connection_info.h>
 
 

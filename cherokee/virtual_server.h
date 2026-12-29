@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -79,17 +79,22 @@ typedef struct {
 	cuint_t                      verify_depth;
 	cherokee_buffer_t            server_cert;
 	cherokee_buffer_t            server_key;
+	cherokee_buffer_t            server_key_password_file;
 	cherokee_buffer_t            certs_ca;
 	cherokee_req_client_cert_t   req_client_certs;
 	cherokee_buffer_t            ciphers;
 	cherokee_boolean_t           cipher_server_preference;
 	cherokee_boolean_t           ssl_compression;
 	cuint_t                      ssl_dh_length;
+	cherokee_boolean_t           ssl_ocsp_stapling;
+	cherokee_buffer_t            ssl_ocsp_responder;
+	cuint_t                      ssl_ocsp_timeout;
 	cherokee_cryptor_vserver_t  *cryptor;
 
 	struct {
 		cherokee_boolean_t   enabled;
 		cherokee_boolean_t   subdomains;
+		cherokee_boolean_t   preload;
 		cuint_t              max_age;
 	} hsts;
 

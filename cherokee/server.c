@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -221,6 +221,13 @@ cherokee_server_new  (cherokee_server_t **srv)
 		goto error;
 	}
 
+	/* OCSP stapling refreshes
+	 */
+	ret = cherokee_ocsp_pool_new (&n->ocsp);
+	if (unlikely(ret < ret_ok)) {
+		goto error;
+	}
+
 	/* Init the default error writer
 	 */
 	ret = cherokee_logger_writer_new_stderr (&n->error_writer);
@@ -264,17 +271,8 @@ cherokee_server_free (cherokee_server_t *srv)
 	/* Flag the threads: server is exiting
 	 */
 	list_for_each (i, &srv->thread_list) {
-		THREAD(i)->exit = true;
-		CHEROKEE_MUTEX_UNLOCK (&srv->listeners_mutex);
+		CHEROKEE_ATOMIC_STORE (&THREAD(i)->exit, true);
 	}
-
-	/* Kill the child processes
-	 */
-	cherokee_avl_mrproper (AVL_GENERIC(&srv->sources), (cherokee_func_free_t)cherokee_source_free);
-
-	/* Services mechanism
-	 */
-	cherokee_services_client_free();
 
 	/* Threads
 	 */
@@ -285,6 +283,15 @@ cherokee_server_free (cherokee_server_t *srv)
 
 	TRACE(ENTRIES, "Destroying main_thread %p\n", srv->main_thread);
 	cherokee_thread_free (srv->main_thread);
+
+	/* Kill the child processes and release source TLS contexts after
+	 * threads have released their connections and handlers.
+	 */
+	cherokee_avl_mrproper (AVL_GENERIC(&srv->sources), (cherokee_func_free_t)cherokee_source_free);
+
+	/* Services mechanism
+	 */
+	cherokee_services_client_free();
 
 	/* File descriptors
 	 */
@@ -334,6 +341,8 @@ cherokee_server_free (cherokee_server_t *srv)
 	list_for_each_safe (i, j, &srv->vservers) {
 		cherokee_virtual_server_free (VSERVER(i));
 	}
+
+	cherokee_ocsp_pool_free (srv->ocsp);
 
 	cherokee_buffer_mrproper (&srv->timeout_header);
 
@@ -402,6 +411,15 @@ void
 cherokee_server_set_min_latency (cherokee_server_t *srv, int msecs)
 {
 	srv->fdwatch_msecs = msecs;
+}
+
+
+int
+cherokee_server_fdwatch_msecs (cherokee_server_t *srv)
+{
+	int ocsp_ms = cherokee_ocsp_pool_next_ms (srv->ocsp);
+
+	return (ocsp_ms < srv->fdwatch_msecs) ? ocsp_ms : srv->fdwatch_msecs;
 }
 
 
@@ -759,6 +777,31 @@ vservers_check_tls (cherokee_server_t *srv)
 
 
 static ret_t
+init_source_tls (cherokee_buffer_t *key, void *value, void *param)
+{
+	UNUSED (key);
+
+	return cherokee_source_init_tls (SOURCE(value), SRV(param));
+}
+
+
+static ret_t
+init_sources_tls (cherokee_server_t *srv)
+{
+	ret_t ret;
+
+	ret = cherokee_avl_while (AVL_GENERIC (&srv->sources),
+	                          (cherokee_avl_while_func_t) init_source_tls,
+	                          srv, NULL, NULL);
+	if (ret != ret_ok) {
+		return ret_error;
+	}
+
+	return ret_ok;
+}
+
+
+static ret_t
 init_vservers_tls (cherokee_server_t *srv)
 {
 	ret_t               ret;
@@ -924,6 +967,11 @@ cherokee_server_initialize (cherokee_server_t *srv)
 			RET_UNKNOWN(ret);
 			return ret_error;
 	}
+
+	/* Outbound TLS for handler sources uses the same cryptor */
+	ret = init_sources_tls (srv);
+	if (ret != ret_ok)
+		return ret;
 
 	if (srv->tls_enabled) {
 		/* Init TLS
@@ -1104,7 +1152,7 @@ cherokee_server_stop (cherokee_server_t *srv)
 
 	/* Point it that want to exit
 	 */
-	srv->wanna_exit = true;
+	CHEROKEE_ATOMIC_STORE (&srv->wanna_exit, true);
 
 	/* Flush logs
 	 */
@@ -1142,7 +1190,7 @@ cherokee_server_step (cherokee_server_t *srv)
 
 	/* Wanna exit ?
 	 */
-	if (unlikely (srv->wanna_exit)) {
+	if (unlikely (CHEROKEE_ATOMIC_LOAD (&srv->wanna_exit))) {
 		return ret_eof;
 	}
 
@@ -1154,7 +1202,8 @@ cherokee_server_step (cherokee_server_t *srv)
 	 */
 #ifdef HAVE_PTHREAD
 	if (srv->thread_num > 1) {
-		ret = cherokee_thread_step_MULTI_THREAD (srv->main_thread, true);
+		ret = cherokee_thread_step_MULTI_THREAD (srv->main_thread, true,
+		                                         cherokee_server_fdwatch_msecs (srv));
 	} else
 #endif
 	{
@@ -1178,10 +1227,12 @@ cherokee_server_step (cherokee_server_t *srv)
 		srv->flcache_next = cherokee_bogonow_now + srv->flcache_lapse;
 	}
 
+	cherokee_ocsp_pool_tick (srv->ocsp);
+
 	/* Gracefull restart:
 	 */
 	if (unlikely ((ret == ret_eof) &&
-		      (srv->wanna_reinit)))
+		      (CHEROKEE_ATOMIC_LOAD (&srv->wanna_reinit))))
 	{
 		cherokee_list_t *i;
 
@@ -1863,9 +1914,9 @@ cherokee_server_handle_HUP (cherokee_server_t *srv)
 {
 	cherokee_list_t *i;
 
-	srv->wanna_reinit     = true;
-	srv->keepalive        = false;
-	srv->keepalive_max    = 0;
+	CHEROKEE_ATOMIC_STORE (&srv->wanna_reinit, true);
+	CHEROKEE_ATOMIC_STORE (&srv->keepalive, false);
+	CHEROKEE_ATOMIC_STORE (&srv->keepalive_max, 0);
 
 	list_for_each (i, &srv->listeners) {
 		/* Do not call cherokee_socket_close(). It'd close the
@@ -1885,7 +1936,7 @@ ret_t
 cherokee_server_handle_TERM (cherokee_server_t *srv)
 {
 	if (srv != NULL) {
-		srv->wanna_exit = true;
+		CHEROKEE_ATOMIC_STORE (&srv->wanna_exit, true);
 	}
 
 	return ret_ok;
@@ -1966,7 +2017,11 @@ cherokee_server_close_connection (cherokee_server_t *srv, cherokee_thread_t *myt
 	if (srv->main_thread != mythread) CHEROKEE_MUTEX_LOCK (&srv->main_thread->ownership);
 
 	ret = thread_find_connection (srv->main_thread, id);
-	if (ret == ret_ok) return ret;
+	
+	if (ret == ret_ok){
+		if (srv->main_thread != mythread) CHEROKEE_MUTEX_UNLOCK (&srv->main_thread->ownership);
+		return ret;
+	}
 
 	if (srv->main_thread != mythread) CHEROKEE_MUTEX_UNLOCK (&srv->main_thread->ownership);
 

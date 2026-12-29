@@ -1,7 +1,7 @@
-== link:index.html[Index] -> link:modules.html[Modules] -> link:modules_handlers.html[Handlers]
+= Handler: HTTP reverse proxy
 
-Handler: HTTP reverse proxy
----------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:modules.html[Modules] -> link:modules_handlers.html[Handlers]
 
 This handler is one of the most demanded features of Cherokee. It
 dispatches in-bound network traffic to a set of servers, and presents
@@ -58,8 +58,7 @@ Then you will have to specify the Reverse Proxy Settings by adjusting
 the following settings.
 
 [[handler]]
-Handler
-~~~~~~
+== Handler
 * Reuse connections: the maximum number of connections per server to be
   kept with Keep-alive. If not specified, the default value of 16 will
   be taken.
@@ -86,8 +85,7 @@ server to handle it.
 
 
 [[request_reply]]
-Request / Reply
-~~~~~~~~~~~~~~~
+== Request / Reply
 These setting apply respectively to the HTTP request or response.
 
 * URL rewriting rules, which are specified using regular expressions
@@ -97,10 +95,26 @@ These setting apply respectively to the HTTP request or response.
 
 * Hidden returned headers: to eliminate specific HTTP headers.
 
+The proxy adds `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`,
+`X-Forwarded-SSL` (`on` or `off`) and `X-Forwarded-Proto` (`http` or
+`https`) to the forwarded request unless the client sent the ones that
+are meant to preserve a previous hop (`X-Forwarded-For`,
+`X-Forwarded-Host`). Back ends can use them to learn whether the client
+connection to Cherokee was HTTPS.
+
+Request bodies are forwarded with the framing the client used. A
+chunked request body is sent to the back end with
+`Transfer-Encoding: chunked` and its chunk frames, without a
+`Content-Length` header. A body that carries a `Content-Length` keeps
+using the `Content-Length` header. The client's own `Transfer-Encoding`
+and `Content-Length` header lines are not copied as-is, so the
+forwarded request carries exactly one framing header. The virtual
+server's `post_max_len` upload limit still applies to the request
+body.
+
 
 [[backend]]
-Back-end Servers
-~~~~~~~~~~~~~~~~
+== Back-end Servers
 * Balancer: the type of load balancing strategy to be used to dispatch connections.
 
 * Information sources: where you will assign the previously defined
@@ -109,3 +123,35 @@ Back-end Servers
 
 .Reverse Proxy
 image::media/images/admin_handler_proxy.png[Reverse Proxy]
+
+[[parameters]]
+== Parameters
+
+[cols="30%,12%,58%",options="header"]
+|====================================================================
+|Parameter                     |Type   |Description
+|`handler!balancer`            |String |Balancing strategy and source list (required)
+|`handler!vserver_errors`      |Bool   |Handle upstream errors with the virtual server's error handler (default off)
+|`handler!reuse_max`           |Number |Number of connections to the backend kept for reuse (default 16)
+|`handler!in_allow_keepalive`  |Bool   |Use keep-alive connections to the backend (default on)
+|`handler!in_preserve_host`    |Bool   |Send the client's `Host` header instead of the backend's (default off)
+|`handler!out_preserve_server` |Bool   |Keep the backend's `Server` header in the reply (default off)
+|`handler!out_flexible_EOH`    |Bool   |Tolerate a non-standard end of headers from the backend (default on)
+|`handler!in_header_hide!#`    |List   |Headers to strip from the request before forwarding
+|`handler!out_header_hide!#`   |List   |Headers to strip from the response sent back
+|`handler!in_header_add!NAME`  |String |Value of a header to add to the request
+|`handler!out_header_add!NAME` |String |Value of a header to add to the response
+|`handler!in_rewrite_request!#`  |Node |Rewrite the request URL: `regex` and `substring`
+|`handler!out_rewrite_request!#` |Node |Rewrite the reply's `Location` header: `regex` and `substring`
+|====================================================================
+
+A configuration with a hidden header and a URL rewrite:
+
+----
+vserver!1!rule!1!handler = proxy
+vserver!1!rule!1!handler!balancer = round_robin
+vserver!1!rule!1!handler!balancer!source!1 = 1
+vserver!1!rule!1!handler!in_header_hide!1 = server
+vserver!1!rule!1!handler!in_rewrite_request!1!regex = ^/old/(.*)$
+vserver!1!rule!1!handler!in_rewrite_request!1!substring = /new/$1
+----

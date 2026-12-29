@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -82,6 +82,15 @@ _render_document_root (cherokee_generic_evhost_t *evhost,
                        cherokee_connection_t     *conn)
 {
 	ret_t ret;
+
+	/* The template variables are derived from the host name, so a
+	 * request without one (a missing or empty Host header) cannot be
+	 * mapped. Use the default document root instead.
+	 */
+	if (unlikely (cherokee_buffer_is_empty (&conn->host))) {
+		TRACE(ENTRIES, "No host name, using the default document root\n");
+		return ret_not_found;
+	}
 
 	/* Render the document root
 	 */
@@ -160,10 +169,13 @@ add_domain_md5 (cherokee_template_t       *template,
 	if (unlikely (ret != ret_ok)) return ret;
 
 	ret = cherokee_buffer_encode_md5_digest (md5);
-	if (unlikely (ret != ret_ok)) return ret;
+	if (unlikely (ret != ret_ok)) {
+		cherokee_buffer_free (md5);
+		return ret;
+	}
 
 	ret = cherokee_buffer_add_buffer (output, md5);
-	cherokee_buffer_mrproper (md5);
+	cherokee_buffer_free (md5);
 
 	return ret;
 }

@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -39,7 +39,9 @@ ret_t
 cherokee_post_init (cherokee_post_t *post)
 {
 	post->len                = 0;
+	post->max_len            = -1;
 	post->has_info           = false;
+	post->too_large          = false;
 	post->encoding           = post_enc_regular;
 	post->read_header_phase  = cherokee_post_read_header_init;
 
@@ -63,7 +65,9 @@ ret_t
 cherokee_post_clean (cherokee_post_t *post)
 {
 	post->len                = 0;
+	post->max_len            = -1;
 	post->has_info           = false;
+	post->too_large          = false;
 	post->encoding           = post_enc_regular;
 	post->read_header_phase  = cherokee_post_read_header_init;
 
@@ -290,6 +294,8 @@ process_chunk (cherokee_post_t   *post,
 	char    *begin;
 	char    *end;
 	size_t  content_size;
+	size_t  remaining;
+	ret_t   ret;
 
 	TRACE (ENTRIES, "Post in-buffer len=%d\n", in->len);
 
@@ -308,9 +314,23 @@ process_chunk (cherokee_post_t   *post,
 			p++;
 		}
 
+		/* A chunk size must have at least one hex digit. If the
+		 * buffer is empty, wait for more data.
+		 */
+		if (unlikely (p == begin)) {
+			if (p >= end)
+				break;
+			return ret_error;
+		}
+
+		/* Chunk sizes bigger than an unsigned long are not valid
+		 */
+		if (unlikely ((size_t)(p - begin) > (sizeof(unsigned long) * 2))) {
+			return ret_error;
+		}
+
 		if (unlikely (p+2 > end)) {
-			cherokee_buffer_clean (in);
-			return ret_ok;
+			break;
 		}
 
 		/* Check the CRLF after the length
@@ -332,15 +352,48 @@ process_chunk (cherokee_post_t   *post,
 			return ret_error;
 		}
 
+		/* Enforce the upload limit on decoded chunk bytes
+		 */
+		if (unlikely ((post->max_len > 0) && (content_size != 0) &&
+		              ((post->chunked.processed > post->max_len) ||
+		               (content_size > (size_t)(post->max_len - post->chunked.processed)))))
+		{
+			post->too_large = true;
+			return ret_error;
+		}
+
 		/* Check if there's enough info
 		*/
+		remaining = (size_t)(end - p);
+
 		if (content_size == 0) {
+			if (unlikely (remaining < 2)) {
+				TRACE (ENTRIES, "Unfinished last chunk(has=%d)\n", (int)(end-p));
+				break;
+			}
+
+			/* Check the CRLF after the last chunk
+			*/
+			if (unlikely ((p[0] != CHR_CR) ||
+			              (p[1] != CHR_LF))) {
+				return ret_error;
+			}
+
 			post->chunked.last = true;
 
-		} else if (p + content_size + 2 > end) {
-			TRACE (ENTRIES, "Unfinished chunk(len="FMT_OFFSET"), has=%d, out->len="FMT_OFFSET"\n",
-			                content_size, (int)(end-p), out->len);
-			break;
+		} else {
+			if (unlikely ((remaining < 2) || (content_size > remaining - 2))) {
+				TRACE (ENTRIES, "Unfinished chunk(len="FMT_OFFSET"), has=%d, out->len="FMT_OFFSET"\n",
+				                content_size, (int)(end-p), out->len);
+				break;
+			}
+
+			/* Check the CRLF after the chunk data
+			*/
+			if (unlikely ((p[content_size] != CHR_CR) ||
+			              (p[content_size + 1] != CHR_LF))) {
+				return ret_error;
+			}
 		}
 
 		/* Last block check
@@ -349,7 +402,9 @@ process_chunk (cherokee_post_t   *post,
 			TRACE(ENTRIES, "Last chunk: %s\n", "exiting");
 
 			if (post->chunked.retransmit) {
-				cherokee_buffer_add_str (out, "0" CRLF);
+				ret = cherokee_buffer_add_str (out, "0" CRLF CRLF);
+				if (unlikely (ret != ret_ok))
+					return ret;
 			}
 			p += 2; /* CRLF */
 			begin = p;
@@ -359,10 +414,14 @@ process_chunk (cherokee_post_t   *post,
 		/* Move the information
 		 */
 		if (post->chunked.retransmit) {
-			cherokee_buffer_add (out, begin, (p + content_size + 2) - begin);
+			ret = cherokee_buffer_add (out, begin, (p + content_size + 2) - begin);
 		} else {
-			cherokee_buffer_add (out, p, content_size);
+			ret = cherokee_buffer_add (out, p, content_size);
 		}
+		if (unlikely (ret != ret_ok)) {
+			return ret;
+		}
+		post->chunked.processed += content_size;
 
 		TRACE (ENTRIES, "Processing chunk len=%d\n", content_size);
 
@@ -448,6 +507,8 @@ do_read_chunked (cherokee_post_t   *post,
 		break;
 	case ret_eagain:
 		return ret_eagain;
+	case ret_eof:
+		return ret_eof;
 	default:
 		RET_UNKNOWN(ret);
 		return ret_error;

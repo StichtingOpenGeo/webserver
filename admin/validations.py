@@ -447,8 +447,41 @@ def has_no_double_quotes (value):
 
 def is_valid_certkey(value):
     is_local_file_exists(value)
+    return value
 
-    cert_data = open(value, 'r').read()
-    if "ENCRYPTED" in cert_data:
-        raise UserWarning, (_('The private key contains a passphrase which has to be entered manually after launching the webserver.'), value)
+CIPHERSUITES_RE = re.compile (r'^TLS_[A-Z0-9_]+$')
+
+def is_ciphersuites (value):
+    """Colon-separated list of TLS 1.3 cipher suite names.
+
+    Only the shape is checked: the names follow OpenSSL's TLS_* pattern,
+    and new suites added by OpenSSL are accepted without an admin update.
+    """
+    for name in value.split(':'):
+        if not CIPHERSUITES_RE.match (name):
+            raise ValueError, _('Malformed TLS 1.3 cipher suite: %s') % name
+    return value
+
+TLS_GROUP_RE = re.compile (r'^[A-Za-z0-9_.-]+$')
+
+def is_tls_groups (value):
+    """Colon-separated key-exchange group names.
+
+    An empty value leaves the TLS library default in place.  The names
+    are checked for shape only so new groups supported by the TLS
+    library do not need an admin update.
+    """
+    if not value:
+        return value
+    for name in value.split(':'):
+        if not TLS_GROUP_RE.match (name):
+            raise ValueError, _('Malformed TLS group name: %s') % name
+    return value
+
+def is_security_level (value):
+    """TLS security level, empty (library default) or an integer 0 to 5."""
+    if not value:
+        return value
+    if not re.match (r'^[0-5]$', value):
+        raise ValueError, _('TLS security level must be an integer from 0 to 5')
     return value

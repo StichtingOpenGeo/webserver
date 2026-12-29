@@ -1,14 +1,10 @@
-== link:index.html[Index] -> link:basics.html[Getting started]
-////
-Last checked: 2010/04/26 Cherokee 0.99.46b
-////
+= Requirements
 
-Requirements
-------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:basics.html[Getting started]
 
 [[hw]]
-Hardware
-~~~~~~~~
+== Hardware
 Cherokee is very light, completely modular and it can be tailored to
 your specific needs. As such, disk requirements will vary depending on
 the options selected for the building process. A static build for
@@ -19,39 +15,45 @@ little as 133Mhz ARM processors. It could very well work on something
 smaller, but we haven't really had the chance to try it out.
 
 [[sw]]
-Software
-~~~~~~~~
-Cherokee has no dependencies besides a standard libc. Everything else
-is optional. Obviously anything beyond serving mere static content
-must be available for Cherokee to correctly execute the task. This
+== Software
+Cherokee needs a standard libc and, for the default build, the system
+zlib 1.2.12 or newer for the gzip and deflate encoders. Building with
+`--without-zlib` disables those encoders and needs no compression
+library. Everything else is optional. Obviously anything beyond
+serving mere static content must be available for Cherokee to
+correctly execute the task. This
 means you will need PHP if you want Cherokee to serve PHP dynamic
 content, the rrdtool package if you intend to collect statistics to
 render usage graphs, MySQL or LDAP development libraries if you want
 built-in support for these as authentication mechanisms for protected
-content, ffmpeg development libraries to build the streaming module,
-and so on.
+content, FFmpeg 5.1 or newer development libraries (libavformat >=
+59.27, libavcodec >= 59.37, libavutil >= 57.28) to build the streaming
+module, and so on.
 
 If you intend to build Cherokee from source however, you will need
 several tools and libraries.
 
 * Building tools: Cherokee is built on top of the autoconf and
-  automake tools, hence your system has to have some basic system
-  programs like an sh shell, make and an ANSI C compiler. We have
-  compiled Cherokee in various platforms with different compilers, so
-  it shouldn't be a problem.
+  automake tools, so you need a shell, make, a C11 compiler, autoconf
+  2.71 or newer, automake 1.11.2 or newer and libtool 2.4.2 or newer.
+  Configure selects and verifies ISO C11 itself. When building from a
+  Git checkout, `./autogen.sh` regenerates `./configure` and runs it.
+  The generated build files are not committed, so a release tarball is
+  the only thing you can build with plain `./configure`.
 
-* Python: Cherokee has an administration web interface written in
-  Python, so if you intend to use cherokee-admin you will need this.
-  For disk space constrained environments this won't be an issue
-  since you would probably want to make a minimal install in your
-  destination host, preconfigured elsewhere. This programming language
-  is also used to generate the documentation, and Cherokee includes a
-  number of Quality Assurance tests written in it as well. If you are
-  planning to contribute code into the project, or you just want to
-  test everything is working in the server, you will need a Python
-  interpreter installed on your system. The main Python releases
-  targeted by our developers are 2.4, 2.5 and 2.6. Anything other than
-  that is not guaranteed to work at the moment.
+* Python 3: the build scripts that generate the error tables, the
+  documentation tooling and the QA suite all need Python 3.8 or newer.
+  Configure looks for `python3` by default; pass `--with-python=PATH`
+  to point it at a specific interpreter.
+
+* Python 2 (optional): link:other_bundle_cherokee-admin.html[cherokee-admin],
+  the legacy web configuration interface, is written in Python 2.
+  Configure detects a Python 2 interpreter (`python2`, `python2.7`,
+  ...) or takes one with `--with-admin-python=PATH`. If none is found,
+  cherokee-admin is skipped with a warning; pass `--enable-admin` to
+  make that a hard error instead, or `--disable-admin` to skip it on
+  purpose. The rest of the server and the QA suite do not need
+  Python 2.
 
 * If you are building Cherokee in a non-POSIX compliant platform,
   you will need a POSIX threads implementation. Although
@@ -59,8 +61,28 @@ several tools and libraries.
   it will have a dramatic impact in scalability.
 
 * If you want to make a build that serves secure content, you will
-  need TLS libraries. Cherokee ships with support for the OpenSSL
-  backend, but the architecture is completely modular and any other
-  backend can be implemented. You need to have the development files
-  of the chosen backend libraries in order to build a package that
-  suits your needs.
+  need the OpenSSL development files. Cherokee ships with an OpenSSL
+  backend; pass `--with-libssl=DIR` if the library is in a
+  non-standard location, or `--with-libssl=no` to build without TLS.
+  Tools that drive the server over TLS (the QA suite, for instance)
+  also need an `openssl` binary on the PATH.
+
+* zlib 1.2.12 or newer is required by default for the `gzip` and
+  `deflate` encoders. Configure detects it with pkg-config or a link
+  probe, accepts `--with-zlib=DIR` for a non-standard prefix and
+  rejects missing or older versions; `--with-zlib=no` (or
+  `--without-zlib`) builds without those encoders.
+
+* Optional dependencies such as Brotli (`libbrotlienc` 1.0.9+ with its
+  pkg-config metadata `libbrotlienc.pc` to verify the version floor),
+  Zstandard (`libzstd` 1.4.0+), `gettext` (`msgfmt`), PAM, LDAP, MySQL,
+  GeoIP and FFmpeg are detected automatically; a missing auto-detected
+  dependency disables its feature with a warning, while an explicit
+  `--with-...` request that cannot be built fails configure. The
+  streaming handler requires FFmpeg 5.1 or newer; without it the
+  streaming plugin is omitted and the rest of the server is still
+  built. `--with-ffmpeg=DIR` points configure at a non-standard
+  include/library prefix and fails if the libraries are missing or
+  older than the required versions. The streaming QA fixtures also
+  need the `ffmpeg` and `ffprobe` command line tools with the encoders
+  listed by `qa/media_helpers.py`; tests skip cleanly when absent.

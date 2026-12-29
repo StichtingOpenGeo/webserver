@@ -1,0 +1,479 @@
+= Development: Source layout and conventions
+
+[role="breadcrumb"]
+link:index.html[Index] -> link:dev.html[Development info]
+
+This page is the map of the tree and the conventions the code follows.
+It should save you the first hour of reading files at random.
+
+[[layout]]
+== Source layout
+
+[cols="26%,74%",options="header"]
+|==================================================================
+|Path                           |What lives there
+|`cherokee/`                    |Core server: request handling, handlers, rules, validators, encoders, loggers, buffers, crypto, bundled PCRE
+|`admin/`                       |cherokee-admin, the Python 2 configuration interface, and its CTK toolkit
+|`cget/`                        |Small command-line HTTP client
+|`qa/`                          |Regression test bench (Python 3)
+|`doc/`                         |This manual, in AsciiDoc
+|`contrib/`                     |Init scripts and helper tools
+|`po/`                          |Translations and the build-time error table generator
+|`m4/`, `configure.ac`, `Makefile.am` |Autotools build
+|==================================================================
+
+The main programs are `cherokee`, a small launcher that supervises and
+restarts the worker, `cherokee-worker`, the server itself, and
+`cherokee-admin`.
+
+[[request_flow]]
+== A request's path through the server
+
+* `server.c` owns the server, its configuration and its threads;
+  `thread.c` runs the per-connection phase state machine (`phase_*`).
+* `connection.c` parses the request, resolves the virtual server and
+  the rule, applies authentication and validation, and builds the
+  response together with the handlers.
+* Handlers live in `handler_*.c`. Most of them plug into the thread
+  state machine through callbacks: a handler that needs the request
+  body implements `read_post`, which `thread.c` drives in
+  `phase_reading_post`.
+* Rules and match conditions are `rule_*.c` and `vrule_*.c`, evaluated
+  by `rule_list.c`. Rules are configured as `vserver!N!rule!M` and
+  evaluated in descending numeric priority: the larger M is checked
+  first.
+* Per-request state lives in `cherokee_connection_t` and
+  `cherokee_post_t`. `cherokee_connection_clean()` and
+  `cherokee_post_clean()` reset it for keep-alive reuse. A new
+  per-request field belongs in both the init and the clean function;
+  forgetting the clean side leaks state from one request into the
+  next.
+* Worker threads stay joinable and are joined in
+  `cherokee_thread_wait_end()`. The `joined` flag makes the call
+  idempotent because both the graceful-restart path and server cleanup
+  wait for them; do not self-detach or free thread state before join.
+
+[[buffers]]
+== Buffers and size arithmetic
+
+`cherokee_buffer_t` (`buffer.h`) is the growable buffer used
+throughout the server. Its `size` and `len` fields are 32-bit unsigned
+(`cuint_t`), so treat every size computation as overflow-prone:
+
+* prefer checks based on the bytes remaining over adding an untrusted
+  length to a pointer;
+* cap untrusted lengths before using them;
+* check the return value of every `cherokee_buffer_add*`,
+  `ensure_size`, `ensure_addlen` and allocation call.
+
+The allocation helpers enforce `UINT_MAX` bounds themselves; callers
+still have to keep their own arithmetic safe. Pointer arithmetic,
+`size_t`, `unsigned long` and struct field widths are not
+interchangeable: do not assume 32-bit and 64-bit builds behave the same.
+A test that passes on a 64-bit machine can miss a wraparound that only
+happens on 32-bit.
+
+[[request_invariants]]
+== Request handling invariants
+
+These rules are easy to break when changing request decoding, handlers
+or validators, and the failure usually shows up as a hang, a
+desynchronized connection or escaped output.
+
+* **Chunked request decoding** (`post.c:process_chunk()`): the chunk
+  size line is a bounded hexadecimal field with at least one digit (at
+  most twice `sizeof(unsigned long)` digits) that must be followed by
+  CRLF; reject an empty field before `strtoul()`, because a zero-digit
+  parse returns 0 with `errno` unchanged on glibc but `EINVAL` on
+  macOS/BSD. Chunk data must be followed by CRLF; check the bounds
+  first (`remaining >= 2` and `content_size <= remaining - 2`) so both
+  terminator bytes are inside the read buffer, and return `ret_error`
+  for wrong bytes. A zero-size chunk has no payload, but its own
+  two-byte CRLF terminator must be buffered and valid before
+  `post->chunked.last` is set. When the size line, chunk data or
+  terminator is incomplete, leave the unprocessed tail in
+  `post->chunked.buffer` and wait for the next read (move only the
+  processed prefix; never advance past unread bytes). Count decoded
+  payload in `post->chunked.processed`, enforce `post->max_len` before
+  copying a chunk, and set `post->too_large` on the declared-size limit
+  check. For retransmission copy the raw chunk frames and emit exactly
+  `0\r\n\r\n` for the terminal chunk. Reset `chunked.last`, `processed`
+  and `retransmit` in both `cherokee_post_init()` and
+  `cherokee_post_clean()`.
+
+* **Proxy chunked forwarding** (`handler_proxy.c:build_request()`): when
+  `conn->post.has_info` is set, a `post_enc_chunked` body is forwarded
+  with a single `Transfer-Encoding: chunked` header and
+  `conn->post.chunked.retransmit = true`; any other body uses
+  `Content-Length: <post->len>`. The client header copy loop skips the
+  client's own `Transfer-Encoding:` and `Content-Length:` lines, so the
+  forwarded request never has duplicate or conflicting framing headers.
+  `post->too_large` must be mapped to 413 before the retry/reconnect
+  path in `send_post()` handling. Only a buffered body (`do_buf_sent`)
+  can be replayed after an upstream failure; bodies promoted to
+  non-buffered mode make the retry fail with 502.
+
+* **Redirect `Location` escaping** (`connection.c`):
+  `build_response_header_location()` writes the `Location:` header from
+  `conn->redirect`, percent-encoding every control byte (`c < 0x20` or
+  `c == 0x7f`) as uppercase `%XX`, leaving all other bytes unchanged and
+  ending with CRLF. Server-generated redirects (HSTS/only-secure,
+  dirlist trailing slash, userdir and redir rules) populate
+  `conn->redirect`; do not add another raw write of that header. The
+  proxy's `out_rewrite_request` rewrites an upstream `Location:` header
+  line separately.
+
+* **Dirlist output** (`handler_dirlist.c`): `build_public_path()` builds
+  the raw public path in a local `CHEROKEE_BUF_INIT` buffer and inserts
+  it into the theme with `cherokee_buffer_add_escape_html()`; handle an
+  empty raw path before the escape helper (it rejects an unallocated
+  buffer), check every `cherokee_buffer_add*` result and clean the local
+  buffer on every return. In `cherokee_handler_dirlist_step()`, advance
+  `dhdl->phase` after a successful header render and before any
+  size-based early return, so a header larger than `DEFAULT_READ_SIZE`
+  is emitted once and the next call continues with the parent-directory
+  phase. Do not advance the phase on a render error.
+
+* **EVHost** (`gen_evhost.c`): `_render_document_root()` returns
+  `ret_not_found` when `conn->host` is empty, before rendering
+  host-based template tokens; the caller
+  (`cherokee_connection_build_local_directory()`) then cleans
+  `conn->local_directory` and falls back to the virtual server's default
+  document root. `add_domain_md5()` releases the duplicated host buffer
+  with `cherokee_buffer_free()` on both the MD5 error and success paths
+  and propagates `cherokee_buffer_add_buffer()` errors.
+
+* **LDAP validator** (`validator_ldap.c`): every `ldap_init()` handle is
+  unbound exactly once. `init_ldap_connection()` keeps its handle in
+  `ldap->conn`, which `cherokee_validator_ldap_check()` clears
+  immediately after `ldap_unbind_s()` (before checking its result) so
+  `cherokee_validator_ldap_free()` cannot unbind it again. The temporary
+  handle in `validate_dn()` is unbound on success and error, and the DN
+  returned by `ldap_get_dn()` is freed with `ldap_memfree()` on both
+  outcomes. `cherokee_validator_ldap_free()` also calls
+  `cherokee_validator_free_base()`.
+
+* **Digest header parser** (`validator.c:cherokee_validator_parse_digest()`):
+  every loop path either breaks or advances past the comma that follows
+  the current entry; never evaluate `comma + 1` when `comma` is NULL. A
+  known key without `=` restores the saved comma and advances (or ends
+  the parse), and the temporary NUL-termination is restored before the
+  buffer is reused. Buffer allocation failures propagate through the
+  cleanup path.
+
+[[tls]]
+== TLS/SSL
+
+TLS sits behind the small plug-in interface in `cryptor.h`. The
+current implementation is `cryptor_libssl.c`; `virtual_server.c` builds
+one `SSL_CTX` per TLS-enabled virtual server during startup, `socket.c`
+wraps the socket I/O and `thread.c` drives the handshake and shutdown
+phases. `configure.ac` probes headers plus `CRYPTO_malloc` and
+`SSL_accept` (OpenSSL 1.0.1 or newer, LibreSSL accepted); an explicit
+`--with-libssl=DIR` that fails now aborts configure, while the default
+`auto` build warns and omits TLS.
+
+Policy notes that are easy to get wrong:
+
+* Protocol versions and TLS 1.3 cipher suites are server-wide
+  (`server!tls!protocol!TLSv1*`, `server!tls!ciphersuites`), because
+  OpenSSL selects the version and TLS 1.3 suite before the SNI callback
+  switches contexts. Key-exchange groups and the OpenSSL security level
+  (`server!tls!groups`, `server!tls!security_level`) are server-wide too
+  and are applied to every vserver and upstream client `SSL_CTX` in
+  `_vserver_new()`/`_client_ctx_new()`; `_configure()` validates both
+  (groups on a probe context, security level range 0 to 5) and rejects
+  them on TLS libraries without the API. Do not add per-vserver
+  protocol, TLS 1.3 cipher-suite, group or security-level keys.
+  Defaults allow TLS 1.2 and 1.3 only; SSLv2/SSLv3 are always disabled.
+* LibreSSL compatibility: `CRYPTOR_HAS_TLS13` is enabled when the
+  LibreSSL build defines `LIBRESSL_HAS_TLS1_3` (LibreSSL 3.4+
+  declares and implements `SSL_CTX_set_ciphersuites`);
+  `CRYPTOR_CLIENT_SESSION_CACHE` uses the manual session cache only on
+  LibreSSL 4.3 and newer, where `SSL_SESSION_dup()` exists (older
+  builds keep the library's internal client cache), and skips
+  `SSL_SESSION_is_resumable()` because LibreSSL always returns 0 from
+  it. LibreSSL sends no TLS 1.3 session tickets. LibreSSL counts the
+  leaf certificate in the verification chain depth while OpenSSL
+  counts intermediate links, so `_verify_depth()` adds one on LibreSSL
+  to keep `ssl_verify_depth` consistent. Controlled handshake shutdown
+  paths (0 or `SSL_ERROR_ZERO_RETURN`, as LibreSSL reports for a
+  truncated handshake) are logged as `eof` handshake failures like the
+  OpenSSL unexpected-EOF path.
+* Per-vserver cipher lists, verification mode and verification depth
+  must be re-applied in `cherokee_cryptor_libssl_find_vserver()`:
+  `SSL_set_SSL_CTX()` does not copy context options, verify mode or
+  verify depth. `client_CA`/cipher selection are updated for the new
+  context as well.
+* Session tickets: `server!tls!ticket_key_file` (with optional
+  `server!tls!ticket_key_generate`) installs one static ticket key on
+  every vserver `SSL_CTX` through `SSL_CTX_set_tlsext_ticket_keys()`,
+  so tickets survive a worker replacement (graceful restart starts a
+  new `cherokee-worker` while the old one drains). Only settings are
+  parsed in `_configure()`; the key file is read (or atomically
+  created: temp file 0600 + `link()`, never overwriting) once on the
+  first `_vserver_new()`, which runs after daemonizing and before
+  chroot/setuid, and `cherokee-worker -t` never touches it. The key
+  length is queried from the library with
+  `SSL_CTX_get_tlsext_ticket_keys(ctx, NULL, 0)` because it changed
+  from 48 bytes (OpenSSL <= 3.1, LibreSSL) to 80 (OpenSSL >= 3.2).
+  A configured file that is missing, not a regular file (`S_ISREG`;
+  opened with `O_NONBLOCK` so a FIFO cannot hang startup), unreadable
+  or the wrong size fails startup; loose permission bits only log a
+  warning. Unset means OpenSSL's per-context random keys (resumption
+  stays per worker). Ticket keys and `server!tls!session_timeout`
+  (default 300, replacing the hard-coded `SSL_CTX_set_timeout`) are
+  server-wide because OpenSSL builds TLS 1.3 tickets and takes the
+  session timeout from `s->session_ctx`, which `SSL_set_SSL_CTX()`
+  (SNI) does not change. Key bytes are cleansed on free and never
+  logged.
+* Certificate and key lifecycle lives in `_vserver_new()` and its
+  `load_private_key()` helper (`cryptor_libssl.c`), which run during
+  `cherokee_server_initialize()` before chroot and setuid. Server
+  contexts install `no_passphrase_cb` immediately so OpenSSL can never
+  prompt on a terminal. An encrypted certificate key requires
+  `vserver!N!ssl_certificate_key_password_file`: a single-line regular
+  file with no group or other permission bits (opened `O_NONBLOCK` then
+  `fstat`/`S_ISREG`), bounded by `CRYPTOR_KEY_PASSWORD_MAX`, with no NUL
+  or embedded newlines and one optional trailing CR/LF. The passphrase
+  is read into a stack buffer, exposed to OpenSSL only through
+  `key_password_cb` for the `SSL_CTX_use_PrivateKey_file()` call, then
+  the callback is reset to `no_passphrase_cb` and the buffer cleansed;
+  it is never stored in the vserver or context and never logged. Error
+  messages carry the path and reason only. Without a configured file, a
+  key that fails to load and looks encrypted (`key_file_looks_encrypted()`
+  recognizes PKCS#8 and traditional PEM encrypted-key headers only
+  after the failure) logs `SSL_KEY_PASSWORD_NEEDED` instead of the
+  generic key error. Upstream
+  client keys have no password source and keep refusing encrypted keys.
+  **Invariants:** do not keep the passphrase after key load, never add
+  an environment or command-line source without revisiting the threat
+  model, and never install a callback that can prompt.
+* Certificate reload is worker replacement, not an in-place `SSL_CTX`
+  swap: SIGHUP to the `cherokee` launcher starts a new worker that
+  re-reads configuration, certificates, keys, CA lists and ticket keys
+  before chroot/setuid while the old worker drains its connections on
+  the old `SSL_CTX` objects. A standalone `cherokee-worker` exits on
+  SIGHUP and relies on its supervisor (systemd, `cherokee` launcher) to
+  start it again. There is no in-place context swap and none should be
+  added ad hoc in the plugin.
+* Trust settings and key permissions are diagnostics only: stat-based
+  `warn_key_file_permissions()` logs `SSL_KEY_PERMS` for group/world
+  readable server and client key files; `log_vserver_certificate_warnings()`
+  parses the PEM chain with `BIO_new_file()`/`PEM_read_bio_X509()` after
+  the key loads and logs `SSL_CERT_*`/`SSL_CHAIN_CERT_*` warnings for
+  expired, not-yet-valid, leaf expiring soon (30 days) and
+  leaf-without-chain certificates. None of these warnings abort
+  startup; clear the expected EOF error left by the PEM loop with
+  `CLEAR_LIBSSL_ERRORS`.
+* ALPN (RFC 7301) is installed on every TLS context
+  (`SSL_CTX_set_alpn_select_cb()` in `_vserver_new()`): the server
+  offers only `http/1.1` and refuses an offer without it with the fatal
+  `no_application_protocol` alert, so a client that speaks only `h2`
+  gets an alert instead of an HTTP/1.1 answer it cannot parse. There is
+  no per-vserver setting and the protocol list (`alpn_protos`) is shared
+  with the client side, which offers `http/1.1` to upstream TLS sources.
+  Do not advertise `h2` before an HTTP/2 handler exists.
+* OCSP stapling lives in `ocsp.c`/`ocsp.h` and is driven from the
+  server main loop, not from a thread: `cherokee_server_step()` calls
+  `cherokee_ocsp_pool_tick()` and
+  `cherokee_server_fdwatch_msecs()` shortens the loop timeout so an
+  in-flight fetch wakes the loop every `OCSP_POLL_MS` (100 ms). The
+  sockets are nonblocking and are not registered in any thread fdpoll,
+  so the connection threads never touch them. The TLS status callback
+  (`cherokee_ocsp_status()`, installed by `SSL_CTX_set_tlsext_status_cb()`
+  and taking the `SSL_CTX` status arg) only copies the cached DER under
+  `CHEROKEE_MUTEX_T` and hands it to
+  `SSL_set_tlsext_status_ocsp_resp()`, which takes ownership of the
+  buffer in every OpenSSL version: always hand it an `OPENSSL_malloc`
+  copy. Never do I/O, DNS or OCSP parsing in the callback; a missing or
+  expired staple returns `SSL_TLSEXT_ERR_NOACK` (handshakes fail open).
+  The responder URI comes from `ssl_ocsp_responder` (http:// only) or
+  the certificate AIA extension, and the request CertID and issuer come
+  from the certificate chain the vserver serves (system trust store as
+  fallback). Responses are verified (`OCSP_basic_verify()` against the
+  system store, then with `OCSP_TRUSTOTHER` against the served chain)
+  and checked with `OCSP_check_validity()` before they replace the
+  cache. Refresh policy: at least hourly, earlier when the response
+  expires sooner, with exponential backoff (10 s up to 300 s) and a 5
+  minute log throttle per vserver. The responder host name is resolved
+  once during startup, before chroot; a failed fetch marks the address
+  stale and the loop may re-resolve it at most every 300 s, which is
+  the only blocking DNS call the running server can make. The same code
+  runs in threaded and `--disable-pthread` builds; `ocsp.c` compiles to
+  no-ops when OpenSSL or the status-request extension is absent.
+* TLS reads, writes and shutdown report the poll direction OpenSSL
+  needs after `WANT_READ`/`WANT_WRITE` through
+  `cherokee_socket_t.blocking`; the thread loop applies it with
+  `conn_set_mode_from_socket()`. `phase_shutdown` waits for an FD event
+  only after `conn_op_tls_shutdown_wait` is set.
+* DH: automatic group selection uses `SSL_CTX_set_dh_auto()` on OpenSSL
+  1.1+ (and the legacy callback on older OpenSSL/LibreSSL). Explicit
+  `ssl_dh_length` values 2048/4096 use configured `server!tls!dh_param*`
+  files or the embedded parameters on OpenSSL 1.0.x/1.1.x and LibreSSL;
+  on OpenSSL 3.0+ the deprecated low-level DH API and embedded parameter
+  sets are not compiled: configured PEM files are read with
+  `PEM_read_bio_Parameters()` and both configured and default explicit
+  parameters are installed as EVP_PKEY with `SSL_CTX_set0_tmp_dh_pkey()`
+  (ffdhe2048/ffdhe4096 named groups via `EVP_PKEY_paramgen`). OpenSSL
+  builds with `OPENSSL_NO_DH` compile out all DH code and reject
+  configured `dh_param*` files and explicit `ssl_dh_length` values
+  2048/4096 at startup with `SSL_DH_UNSUPPORTED`; 512/1024 still warn
+  and fall back to automatic selection.
+  `ssl_client_certs=accept|require` requires a CA list; `tolerate`
+  accepts any certificate and does not.
+* TLS observability: once the handshake succeeds `cryptor_libssl.c`
+  (`fill_tls_info()`) records the protocol, cipher, SNI name,
+  `SSL_session_reused`, the client certificate subject and its
+  verification result (`OK`, `NONE` or the OpenSSL error string) in
+  `conn->tls`. The fields are cleared when the connection is recycled
+  (`cherokee_connection_clean_close()`), not between keep-alive
+  requests. Consumers check `cherokee_connection_used_tls()`, which
+  tests the recorded protocol, because `socket.is_tls` is reset early in
+  `cherokee_connection_shutdown_wr()` and is already `non_TLS` when the
+  access log is written. The log tokens (`logger_custom.c`) are
+  `tls_protocol`, `tls_cipher`, `tls_sni`, `tls_session_reused`,
+  `tls_client_verify` and `tls_client_dn`; the same values are exposed
+  through `connection_info` (`tls_*` keys in the admin and server-info
+  JSON, and in `cherokee -i`). Handshake failures are classified
+  (`classify_handshake_reason()`: protocol, alpn, cipher, certificate,
+  eof, other) and logged with the peer address through
+  `handshake_log_failure()`, which allows `HANDSHAKE_LOG_BURST` (10)
+  lines per class and `HANDSHAKE_LOG_INTERVAL` (60 s) and reports the
+  suppressed count when the next window opens.
+* TLS memory and throughput were measured with the QA bench (macOS,
+  LibreSSL, loopback): an idle keep-alive TLS connection costs about
+  100 KB of worker memory next to ~65 KB for a plain one, and
+  `SSL_MODE_RELEASE_BUFFERS` accounts for about 33 KB of that difference
+  (132 KB per connection without it). `SSL_CTX_set_read_ahead()` is
+  deliberately left off: it made no measurable difference for uploads,
+  downloads or small requests and only widens per-connection buffering.
+  The stateful session cache is capped at 2048 entries per virtual
+  server with a 300 s timeout (OpenSSL's default of 20480 entries can
+  add tens of megabytes per vserver when legacy clients resume by
+  session ID); TLS 1.3 and ticket-based resumption use no server-side
+  cache. The iocache and sendfile paths stay disabled for TLS
+  connections: serving from the mmap cache measured no faster than the
+  read()-into-buffer loop over TLS. kTLS is not enabled.
+* Upstream TLS (`source!N!tls*`) lives in `source.c` and the cryptor
+  client API: `cherokee_source_init_tls()` builds one client `SSL_CTX`
+  per source at startup (`_client_ctx_new()` in `cryptor_libssl.c`) with
+  the server-wide protocol policy, `SSL_VERIFY_PEER` by default,
+  `tls_ca_file` or the system default CA paths, optional client
+  certificate/key (encrypted keys are refused: no TTY prompt) and a
+  strictly bounded session cache. The handshake is a nonblocking state
+  machine (`_client_init()`) driven by `cherokee_source_tls_connect_polling()`
+  after the TCP connect in `cherokee_source_connect_polling()` and in
+  `handler_proxy.c`. It sends SNI only for DNS names, verifies the peer
+  with `X509_VERIFY_PARAM_set1_host()`/`set1_ip_asc()` (fails closed on
+  OpenSSL older than 1.0.2 when verification is requested), offers
+  `http/1.1` through ALPN and caches the last session in the client
+  context (`SSL_SESSION_dup()` because `SSL_free()` marks the
+  connection's own session as not resumable), so a new connection to the
+  same source resumes. Handshake failures use the same classified,
+  rate-limited logging as server handshakes under their own counter
+  (`handshake_dir_client`). A client cryptor object has the same layout
+  as `cherokee_cryptor_socket_libssl_t`, so the shared socket
+  read/write/shutdown methods work on it; `_client_new()` sets
+  `init_client` on the socket vtable. `downloader.c` no longer carries
+  a TLS path: it rejects https URLs.
+
+[[build]]
+== Build system and installed headers
+
+* `configure.ac` selects and verifies ISO C11 through
+  `m4/cherokee_std.m4` (honoring a suitable user `-std=` and failing
+  below C11) and enables feature-test macros with
+  `AC_USE_SYSTEM_EXTENSIONS`. `cherokee/common.h` includes `<stdbool.h>`
+  and uses the `cherokee_false`/`cherokee_true` enumerators; do not add
+  per-build `-std=gnu11` workarounds.
+* Configured files (`constants.h`, the `.conf.sample` files,
+  `http-cherokee.xml`, `admin/configured.py`, `qa/conf.py`,
+  `admin/CTK/CTK-run`, the `contrib/*` scripts and
+  `cherokee/cherokee-config.h`) come from tracked `.in` templates via
+  `AC_CONFIG_FILES`; do not reintroduce sed `.pre` rules. Out-of-tree
+  builds keep generated files in the build directory, and
+  `cherokee/errors.py` resolves its inputs from the script location and
+  writes the explicit output path passed by make.
+* `cherokee/errors.h` and `errors_defs.h` are generated by
+  `cherokee/errors.py` from `error_list.py`; keep source usage and
+  parameter counts in the generator checks in sync. They are not
+  distributed: only the `.py` generator sources are shipped and the
+  headers are regenerated during the build. Likewise `doc/*.html` is
+  generated during build and not distributed; only the AsciiDoc sources
+  are shipped.
+* Static module selection in `configure.ac` is token-based: repeated
+  `--enable-static-module=MODULE` options are collected before canonical
+  host detection, exact `all` selects every available module, and
+  unknown or unavailable modules fail configure. Every `STATIC_*`
+  Automake conditional comes from the same selection function; do not
+  reintroduce substring `grep` checks (they made static `fcgi` match
+  `cgi`). Static builds include helper sources such as
+  `handler_file.c`, `handler_dirlist.c`, `handler_redir.c`,
+  `logger_ncsa.c`, `post_track.c`, `rrd_tools.c`,
+  `handler_cgi_base.c` and `validator_file.c` once in the server
+  library, and link `libcherokee-client.la` once for static
+  admin/custom_error/proxy. `.deps` files apply to dynamic loading;
+  static builds resolve dependencies at link/loader generation time.
+* Installed headers include the public API and server module headers plus
+  a minimal `cherokee/cherokee-config.h`; the internal `config.h` and
+  `constants.h` are not installed. `common-internal.h` uses the public
+  config for non-build consumers and the internal config/constants when
+  compiled with `-DCHEROKEE_BUILD`. Keep build-host data out of the
+  public header and keep installed headers self-contained. The public
+  config also carries the `AC_USE_SYSTEM_EXTENSIONS` feature-test macros
+  (`_GNU_SOURCE` and friends); because glibc features are fixed by the
+  first system header, translation units and headers must include
+  `common-internal.h` (internal build) or `cherokee-config.h` before
+  including any system header.
+* Vendored m4 macros live in `m4/` (`pkg.m4` from pkgconf serial 16,
+  `nls.m4`/`progtest.m4` from gettext 1.0, `po.m4` serial 15 matched to
+  `po/admin/Makefile.in.in`, plus the project's network/sendfile/pwd_grp/
+  mysql/std helpers). `configure.ac` is the source of truth; generated
+  `configure`, `aclocal.m4`, `Makefile.in` and `config.h.in` are ignored.
+* `make check` runs the deterministic build-system, docs, translations,
+  admin and tool checks; `make test` runs the full QA suite. `make dist`
+  and `make distcheck` must work in-tree and out of tree without writing
+  into the source tree.
+
+[[style]]
+== Code style
+
+* Tabs for scope indentation (8 columns), spaces for alignment.
+* Declarations near the top of the block.
+* `ret_t` returns: `ret_ok` is 0, errors are negative (`ret_nomem`,
+  `ret_error`).
+* `unlikely()` and `likely()` for branch hints, early returns on
+  errors.
+* `TRACE(ENTRIES, ...)` for optional tracing; see
+  link:dev_debug.html[Debugging].
+* `SHOULDNT_HAPPEN` and `RET_UNKNOWN` for paths that should be
+  unreachable.
+
+[[streaming_handler]]
+== Streaming handler
+
+The `streaming` handler is a media-aware wrapper around the file
+handler. Its probe cache, pread-based AVIO, `?t=` seek mapping and
+token-bucket pacing are documented in
+link:dev_streaming.html[Streaming handler internals]. Read that page
+before changing `handler_streaming.c`, `media.c` or the file handler
+flags it relies on.
+
+[[modules]]
+== Modules and registration
+
+Handlers, validators, encoders, loggers, balancers and rule types are
+plugins registered through `plugin.h` and `plugin_loader.c`. Dynamic
+modules are `libplugin_*.so` files, and their load order comes from the
+`*.deps` files installed under `$(datadir)/cherokee/deps`, configured
+through `server!module_deps`. A static build (`--enable-static-module`,
+repeatable, or `all`) links the same registrations into the worker
+instead; static builds resolve dependencies at link/loader generation
+time and use the helper sources listed in the build section above.
+
+If `server!module_dir` or `server!module_deps` points to the wrong
+place, module loading fails with misleading `dlopen ... symbol not
+found` errors, on macOS especially, because a dependency such as
+`dirlist` is not loaded before `common`. Check those two keys before
+suspecting the linker.

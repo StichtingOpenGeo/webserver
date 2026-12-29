@@ -9,7 +9,8 @@ import os, re, sys
 # parameters matches between the error definition and the source code.
 #
 
-SOURCE_DIRS = ['.', '../cget']
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+SOURCE_DIRS = [SCRIPT_DIR, os.path.normpath(os.path.join(SCRIPT_DIR, '..', 'cget'))]
 
 #
 # Error reading
@@ -33,7 +34,7 @@ def e (error_id, title, **kwargs):
     # Check dup. errors
     for err in _errors:
         if error_id == err.id:
-            raise ValueError, "ERROR: Duplicated error %s" %(error_id)
+            raise ValueError("ERROR: Duplicated error %s" %(error_id))
 
     # New error
     kwargs['id']    = error_id
@@ -43,7 +44,8 @@ def e (error_id, title, **kwargs):
 
 
 def read_errors():
-    exec (open ("error_list.py", 'r').read())
+    with open (os.path.join (SCRIPT_DIR, "error_list.py"), 'r') as f:
+        exec (f.read())
 
 
 def check_source_code (dirs):
@@ -73,20 +75,20 @@ def check_source_code (dirs):
     # Undefined errors in the source code
     error_found = False
 
-    for s in errors_seen.keys():
+    for s in list(errors_seen.keys()):
         found = False
         for e in _errors:
             if s == e.id:
                 found = True
                 break
         if not found:
-            print >> sys.stderr, "Undefined Error: CHEROKEE_ERROR_%s, used in %s" % (s, errors_seen[s])
+            print("Undefined Error: CHEROKEE_ERROR_%s, used in %s" % (s, errors_seen[s]), file=sys.stderr)
             error_found = True
 
     # Unused errors in the definition file
     for def_e in _errors:
         if not def_e.__seen_in_grep:
-            print >> sys.stderr, "Unused Error: CHEROKEE_ERROR_%s" % (def_e.id)
+            print("Unused Error: CHEROKEE_ERROR_%s" % (def_e.id), file=sys.stderr)
             error_found = True
 
     return error_found
@@ -135,7 +137,7 @@ def check_parameters (dirs):
                     for param in internal_params:
                         tmp = tmp.replace(param, '')
 
-                params_num = len (filter (lambda x: len(x), tmp.split(',')))
+                params_num = len ([x for x in tmp.split(',') if len(x)])
                 source_errors_params[error] = params_num
 
     # Compare both
@@ -145,7 +147,7 @@ def check_parameters (dirs):
         source_num = source_errors_params[error.id]
         known_num  = known_errors_params[error.id]
         if source_num != known_num:
-            print >> sys.stderr, "ERROR: Parameter number mismatch: %s (source %d, definition %d)" % (error.id, source_num, known_num)
+            print("ERROR: Parameter number mismatch: %s (source %d, definition %d)" % (error.id, source_num, known_num), file=sys.stderr)
             error_found = True
 
     return error_found
@@ -161,7 +163,7 @@ HEADER = """/* -*- Mode: C; tab-width: 8; indent-tabs-mode: t; c-basic-offset: 8
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -217,10 +219,10 @@ def generate_C_errors ():
         else:
             txt += 'NULL, '
 
-        txt += ('false', 'true')[err.show_bt]
+        txt += ('cherokee_false', 'cherokee_true')[err.show_bt]
 
         txt += ' },\n'
-    txt += '  {  -1, NULL, NULL, NULL, NULL, true }\n'
+    txt += '  {  -1, NULL, NULL, NULL, NULL, cherokee_true }\n'
     txt += '};\n'
     return txt
 
@@ -243,14 +245,14 @@ def main():
         error = True
 
     if error:
-        print "USAGE:"
-        print
-        print " * Create the definitions file:"
-        print "    %s [--skip-tests] --defines output_file" %(sys.argv[0])
-        print
-        print " * Create the error list file:"
-        print "    %s [--skip-tests] --errors output_file" %(sys.argv[0])
-        print
+        print("USAGE:")
+        print()
+        print(" * Create the definitions file:")
+        print("    %s [--skip-tests] --defines output_file" %(sys.argv[0]))
+        print()
+        print(" * Create the error list file:")
+        print("    %s [--skip-tests] --errors output_file" %(sys.argv[0]))
+        print()
         sys.exit(1)
 
     # Perform

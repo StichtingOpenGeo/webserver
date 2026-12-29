@@ -1,13 +1,12 @@
-== link:index.html[Index] -> link:cookbook.html[Cookbook]
-///////////////////////////////////////////////////////////////////
-Last checked:
-* Cherokee: 1.2.0
-* WordPress 3.0.5
-* 2011/02/23
-///////////////////////////////////////////////////////////////////
+= Cookbook: Setting up WordPress
 
-Cookbook: Setting up WordPress
-------------------------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:cookbook.html[Cookbook]
+
+[NOTE]
+Archived recipe: written for WordPress 3.0.5 with Cherokee 1.2 in 2011.
+Kept for reference; it has not been verified against later WordPress
+releases.
 
 Setting up link:http://wordpress.org/[WordPress] with Cherokee is
 really easy. This recipe describes the WordPress 3.0.5 installation,
@@ -42,11 +41,9 @@ However, we can add several refinements to Cherokee's setting. Mainly:
 
 
 [[cherokee_vserver]]
-Setting up WordPress as a new Virtual Server
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== Setting up WordPress as a new Virtual Server
 
-Default virtual server
-^^^^^^^^^^^^^^^^^^^^^^
+=== Default virtual server
 
 We're assuming we have the default configuration initially provided by
 Cherokee Admin.
@@ -70,8 +67,7 @@ This clears the first milestone. The remaining ones will be
 accomplished by tweaking the `example.net` virtual server.
 
 
-example.net
-^^^^^^^^^^^
+=== example.net
 
 Remember to set up the `Document root` to `/var/www/wordpress`.
 
@@ -117,7 +113,7 @@ for the sitemap.
 |Regular Expression | /sitemap.xml.*
 |=====================================================
 
-Remeber to manage them with a handler that can serve files: `Static
+Remember to manage them with a handler that can serve files: `Static
 content` and `List & Send`.
 
 Almost any evaluation order of your rules will suffice, as long as the
@@ -127,8 +123,7 @@ one that handles the PHP files is the first one.
 image::media/images/cookbook_wp_example3.png[WP example.net]
 
 
-WARNING
-^^^^^^^
+=== WARNING
 Beware of the long time WordPress can need to get through the
 installation. It doesn't seem to be an issue currently, but in the
 past it has been known to exceed the timeout that Cherokee uses as
@@ -142,11 +137,10 @@ screen, please increase your server's `timeout` value, under the
 
 If you are going to attempt to make an installation as is, with no
 reconfiguration of Cherokee whatsoever, you can skip right to the
-section link:cookbook_wordpress.html#setting_up_wordpress[Setting up
+section link:cookbook_wordpress.html#wordpress[Setting up
 WordPress].
 
-WARNING
-^^^^^^^
+=== WARNING
 Beware of another possible break point. The last step in the
 installation of WordPress used to involve mailing the details of the
 new account to the provided email. Normally the process will be
@@ -161,8 +155,7 @@ during the installation, and making Cherokee report an `Error
 scenario, but double check your MTA in case you receive this error.
 
 [[wordpress]]
-Setting up WordPress
-~~~~~~~~~~~~~~~~~~~~
+== Setting up WordPress
 
 First download and uncompress the distributed WordPress release into
 `/var/www/wordpress`, and create a database suitable for the installation.
@@ -221,7 +214,7 @@ Cherokee.
 .WordPress in action
 image::media/images/cookbook_wp5.png[WP in action]
 
-////////////////////////////////////////////////////////////////////////
+////
 # Snippet under subdirectory
 # 2010/09
 
@@ -267,10 +260,10 @@ source!1!host = 127.0.0.1:47990
 source!1!interpreter = /usr/bin/php-cgi -b 127.0.0.1:47990
 source!1!nick = PHP Interpreter
 source!1!type = interpreter
-////////////////////////////////////////////////////////////////////////
+////
 
 
-////////////////////////////////////////////////////////////////////////
+////
 # VServer snippet
 # 2010/09
 
@@ -321,4 +314,4 @@ source!1!host = 127.0.0.1:47990
 source!1!interpreter = /usr/bin/php-cgi -b 127.0.0.1:47990
 source!1!nick = PHP Interpreter
 source!1!type = interpreter
-////////////////////////////////////////////////////////////////////////
+////

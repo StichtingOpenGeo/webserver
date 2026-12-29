@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -471,11 +471,18 @@ build_request (cherokee_handler_proxy_t *hdl,
 		hdl->pconn->keepalive_in = false;
 	}
 
-	/* Add header "Content-Length:" */
+	/* Add header "Content-Length:", or forward a chunked body
+	 * with its chunks so the back-end can tell where it ends.
+	 */
 	if (conn->post.has_info) {
-		cherokee_buffer_add_str      (buf, "Content-Length: ");
-		cherokee_buffer_add_ullong10 (buf, conn->post.len);
-		cherokee_buffer_add_str      (buf, CRLF);
+		if (conn->post.encoding == post_enc_chunked) {
+			cherokee_buffer_add_str (buf, "Transfer-Encoding: chunked" CRLF);
+			conn->post.chunked.retransmit = true;
+		} else {
+			cherokee_buffer_add_str      (buf, "Content-Length: ");
+			cherokee_buffer_add_ullong10 (buf, conn->post.len);
+			cherokee_buffer_add_str      (buf, CRLF);
+		}
 	}
 
 	/* Headers
@@ -605,12 +612,21 @@ build_request (cherokee_handler_proxy_t *hdl,
 		cherokee_buffer_add_str    (buf, CRLF);
 	}
 
-	/* X-Forwarded-SSL */
+	/* X-Forwarded-SSL and X-Forwarded-Proto.  cherokee_buffer_add_str()
+	 * takes the size from the literal, so the branches use literals. */
 	cherokee_buffer_add_str (buf, "X-Forwarded-SSL: ");
 	if (XFS) {
 		cherokee_buffer_add_str (buf, "on");
 	} else {
 		cherokee_buffer_add_str (buf, "off");
+	}
+	cherokee_buffer_add_str (buf, CRLF);
+
+	cherokee_buffer_add_str (buf, "X-Forwarded-Proto: ");
+	if (XFS) {
+		cherokee_buffer_add_str (buf, "https");
+	} else {
+		cherokee_buffer_add_str (buf, "http");
 	}
 	cherokee_buffer_add_str (buf, CRLF);
 
@@ -676,6 +692,9 @@ send_post_reset (cherokee_handler_proxy_t *hdl)
 	if (! hdl->pconn->post.do_buf_sent) {
 		/* The post information is not buffered. Thus, there
 		 * is no way to resend it to the back-end server.
+		 * Bodies are promoted to this mode by send_post()
+		 * after DEFAULT_READ_SIZE * 3 bytes have been
+		 * accumulated; a retry then fails with 502.
 		 */
 		TRACE (ENTRIES, "POST could not be recovered: %s\n", "fail");
 		return ret_not_found;
@@ -855,7 +874,10 @@ send_post (cherokee_handler_proxy_t *hdl)
 		ret = cherokee_thread_deactive_to_polling (HANDLER_THREAD(hdl),
 		                                           HANDLER_CONN(hdl),
 		                                           conn->socket.socket,
-		                                           FDPOLL_MODE_READ, false);
+		                                           (conn->socket.blocking == socket_writing) ?
+		                                           FDPOLL_MODE_WRITE : FDPOLL_MODE_READ,
+		                                           false);
+		conn->socket.blocking = socket_closed;
 		if (ret != ret_ok) {
 			hdl->pconn->keepalive_in = false;
 			conn->error_code = http_bad_gateway;
@@ -1045,6 +1067,20 @@ cherokee_handler_proxy_init (cherokee_handler_proxy_t *hdl)
 			}
 		}
 
+		/* Upstream TLS handshake, when the source uses it */
+		ret = cherokee_source_tls_connect_polling (hdl->src_ref, &hdl->pconn->socket, conn);
+		switch (ret) {
+		case ret_ok:
+			break;
+		case ret_eagain:
+			return ret_eagain;
+		default:
+			cherokee_balancer_report_fail (props->balancer, conn, hdl->src_ref);
+			conn->error_code = http_bad_gateway;
+			hdl->pconn->keepalive_in = false;
+			return ret_error;
+		}
+
 		hdl->init_phase = proxy_init_build_headers;
 		TRACE(ENTRIES, "Entering phase '%s'\n", "build headers");
 
@@ -1119,6 +1155,12 @@ cherokee_handler_proxy_init (cherokee_handler_proxy_t *hdl)
 				return ret_eagain;
 			case ret_eof:
 			case ret_error:
+				if (unlikely (conn->post.too_large)) {
+					conn->error_code = http_request_entity_too_large;
+					hdl->pconn->keepalive_in = false;
+					return ret_error;
+				}
+
 				/* Retry
 				 */
 				if (! hdl->respinned) {
@@ -1515,7 +1557,10 @@ parse_server_header (cherokee_handler_proxy_t *hdl,
 	if (conn->encoder_new_func) {
 		ret = cherokee_connection_instance_encoder (conn);
 		if (ret == ret_ok) {
-			cherokee_encoder_add_headers (conn->encoder, buf_out);
+			ret = cherokee_encoder_add_headers (conn->encoder, buf_out);
+			if (unlikely (ret != ret_ok)) {
+				return ret;
+			}
 		}
 	}
 

@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -25,8 +25,12 @@
 #ifndef CHEROKEE_COMMON_INTERNAL_H
 #define CHEROKEE_COMMON_INTERNAL_H
 
-#include <config.h>
-#include <constants.h>
+#ifdef CHEROKEE_BUILD
+# include <config.h>
+# include <constants.h>
+#else
+# include <cherokee/cherokee-config.h>
+#endif
 
 #include "common.h"
 #include "threading.h"
@@ -266,6 +270,15 @@ char *strcasestr(char *s, char *find);
 # else
 #  define NORETURN
 # endif
+#endif
+
+/* Atomic access to flags shared between threads and signal handlers. */
+#if defined(__GNUC__) || defined(__clang__)
+# define CHEROKEE_ATOMIC_LOAD(ptr)        __atomic_load_n ((ptr), __ATOMIC_RELAXED)
+# define CHEROKEE_ATOMIC_STORE(ptr, val)  __atomic_store_n ((ptr), (val), __ATOMIC_RELAXED)
+#else
+# define CHEROKEE_ATOMIC_LOAD(ptr)        (*(ptr))
+# define CHEROKEE_ATOMIC_STORE(ptr, val)  (*(ptr) = (val))
 #endif
 
 

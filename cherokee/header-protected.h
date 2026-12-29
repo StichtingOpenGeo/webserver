@@ -5,7 +5,7 @@
  * Authors:
  *      Alvaro Lopez Ortega <alvaro@alobbs.com>
  *
- * Copyright (C) 2001-2014 Alvaro Lopez Ortega
+ * Copyright (C) 2001-2026 Alvaro Lopez Ortega
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of version 2 of the GNU General Public
@@ -43,6 +43,12 @@ typedef struct {
 	int   header_info_len;
 } cherokee_header_unknown_entry_t;
 
+typedef struct {
+	cherokee_common_header_t header;
+	off_t                    info_off;
+	int                      info_len;
+} cherokee_header_extra_entry_t;
+
 
 struct cherokee_header {
 	/* Known headers
@@ -53,6 +59,10 @@ struct cherokee_header {
 	 */
 	cherokee_header_unknown_entry_t *unknowns;
 	cint_t                           unknowns_len;
+
+	/* Earlier occurrences of duplicate known headers, in order */
+	cherokee_header_extra_entry_t   *extras;
+	cint_t                           extras_len;
 
 	/* Properties
 	 */

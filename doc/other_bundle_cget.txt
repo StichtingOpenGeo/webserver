@@ -1,10 +1,7 @@
-== link:index.html[Index] -> link:other.html[Other information] -> link:other_bundle.html[Man pages]
-///////////////////////////////////////////////////////////////////
-Last checked: Cherokee 1.0.5b
-///////////////////////////////////////////////////////////////////
+= Man pages: cget
 
-Man pages: cget
----------------
+[role="breadcrumb"]
+link:index.html[Index] -> link:other.html[Other information] -> link:other_bundle.html[Man pages]
 
 This is an accessory tool developed for testing purposes of the
 capabilities of Cherokee in the early releases. Over the time new
@@ -17,13 +14,13 @@ It can handle both HTTP and HTTPS requests.
 This is the full information provided by the manpage:
 **********************************************************************
 *NAME*::
-       `cget` - Cherokee web downloader
+       `cget` - Cherokee website downloader
 
 *SYNOPSIS*::
        `cget` [options] URL
 
 *DESCRIPTION*::
-       `cget` is a web downloading tool
+       `cget` is a website downloading tool
 
 *OPTIONS*::
        No  option is mandatory. By default the web is downloaded but it is not

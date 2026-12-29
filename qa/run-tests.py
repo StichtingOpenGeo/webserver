@@ -1,4 +1,4 @@
-#!/usr/bin/env python2
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 # Cherokee QA Tests
@@ -6,22 +6,45 @@
 # Authors:
 #      Alvaro Lopez Ortega <alvaro@alobbs.com>
 #
-# Copyright (C) 2001-2014 Alvaro Lopez Ortega
+# Copyright (C) 2001-2026 Alvaro Lopez Ortega
 # This file is distributed under the GPL2 license.
 
 import os
 import sys
 import time
+import socket
 import copy
 import signal
 import shutil
-import thread
+import _thread
 import string
 import random
 import tempfile
 
+sys.dont_write_bytecode = True
+
+HERE = os.path.dirname (os.path.abspath (__file__))
+CWD  = os.getcwd ()
+QA_DIR = os.environ.get ("CHEROKEE_QA_BUILD_DIR")
+if not QA_DIR:
+    if os.path.exists (os.path.join (CWD, "conf.py")):
+        QA_DIR = CWD
+    elif os.path.exists (os.path.join (HERE, "conf.py")):
+        QA_DIR = HERE
+if not QA_DIR or not os.path.exists (os.path.join (QA_DIR, "conf.py")):
+    sys.stderr.write ("ERROR: qa/conf.py is missing; configure and "
+                      "build the tree first (or set CHEROKEE_QA_BUILD_DIR)\n")
+    sys.exit (2)
+# Load the configured conf.py from the build directory before any source
+# fallback, then find the uninstalled helper modules in the source tree.
+for path in (CWD, HERE, QA_DIR):
+    if path and path not in sys.path:
+        sys.path.insert (0, path)
+
 from base import *
 from help import *
+import tls_helpers
+import wrappers
 
 try:
     # Try to load a local configuration
@@ -29,11 +52,6 @@ try:
 except ImportError:
     # Use default settings
     from conf import *
-
-# Deals with UTF-8
-if sys.getdefaultencoding() != 'utf-8':
-    reload (sys)
-    sys.setdefaultencoding('utf-8')
 
 # Configuration parameters
 num       = 1
@@ -66,7 +84,8 @@ tmp = www + "/_tmp/"
 pid = tmp + "cherokee.pid"
 os.makedirs (tmp)
 
-map (lambda x: os.chmod (x, 0777), [www, tmp])
+for path in (www, tmp):
+    os.chmod (path, 0o777)
 
 # Make the files list
 files   = []
@@ -74,16 +93,20 @@ param   = []
 skipped = []
 if len(sys.argv) > 1:
     argv = sys.argv[1:]
-    files = filter (lambda x: x[0] != '-', argv)
-    param = filter (lambda x: x[0] == '-', argv)
+    files = [x for x in argv if x[0] != '-']
+    param = [x for x in argv if x[0] == '-']
 
-# If not files were specified, use all of them
+# If not files were specified, use all of them from the source tree
 if len(files) == 0:
-    files = os.listdir('.')
-    files = filter (lambda x: x[-3:] == '.py', files)
-    files = filter (lambda x: x[3] == '-', files)
-    files = filter (lambda x: x[2] in string.digits, files)
-    files.sort()
+    names = os.listdir (HERE)
+    names = [x for x in names if x[-3:] == '.py']
+    names = [x for x in names if len(x) > 3 and x[3] == '-']
+    names = [x for x in names if len(x) > 2 and x[2] in string.digits]
+    names.sort()
+    files = [os.path.join (HERE, x) for x in names]
+else:
+    files = [f if os.path.exists (f) else os.path.join (HERE, f)
+             for f in files]
 
 # Process the parameters
 for p in param:
@@ -118,22 +141,37 @@ if help:
     sys.exit(1)
 
 # Fix up pause
-if type(pause) == types.StringType:
+if isinstance(pause, str):
     if len(pause) > 0:
         pause = int(pause)
     else:
-        pause = sys.maxint
+        pause = sys.maxsize
 
 # Check threads and pauses
 if thds > 1 and pause > 1:
-    print "ERROR: -d and -t are incompatible with each other."
+    print("ERROR: -d and -t are incompatible with each other.")
     sys.exit(1)
+
+# Configure the wrapper before any server starts.  LocalServer and
+# LocalSupervisor pick the active wrapper up automatically.
+active_wrapper = None
+if valgrind is not None:
+    try:
+        active_wrapper = wrappers.ValgrindWrapper (valgrind)
+    except (ValueError, wrappers.WrapperError) as exc:
+        print("ERROR: %s" % exc)
+        sys.exit(1)
+    wrappers.set_active_wrapper (active_wrapper)
+    delay += active_wrapper.startup_delay
+
+if srv_thds:
+    tls_helpers.set_default_server_threads (srv_thds)
 
 # Check the interpreters
 php_interpreter    = look_for_php()
 python_interpreter = look_for_python()
 
-print "Interpreters"
+print("Interpreters")
 if php_interpreter:
     print_key('PHP', php_interpreter)
 else:
@@ -143,7 +181,7 @@ if python_interpreter:
     print_key('Python', python_interpreter)
 else:
     print_key('Python', "ERROR: Python interpreter not found")
-print
+print()
 
 # Might need to fake PHP
 fake_php = len(php_interpreter) == 0
@@ -202,9 +240,8 @@ source!1!type = host
 """ % (locals())
 
     proxy_cfg_file = tempfile.mktemp("cherokee_proxy_cfg")
-    f = open (proxy_cfg_file, 'w')
-    f.write (PROXY_CONF)
-    f.close()
+    with open (proxy_cfg_file, 'wb') as f:
+        f.write (PROXY_CONF.encode('utf-8', 'surrogateescape'))
 
 # Configuration file base
 next_source = get_next_source()
@@ -307,39 +344,54 @@ for obj in objs:
 # Generate configuration
 mod_conf = ""
 for obj in objs:
-    if obj.conf is not None:
-        mod_conf += obj.conf+"\n"
+    if obj.conf is None:
+        continue
+    if not obj.NeedsSharedServer():
+        # Running its own worker and contributing to the shared
+        # configuration are mutually exclusive by contract.
+        sys.exit("%s: a private-server test must not set conf" % obj.file)
+    if not obj.Precondition():
+        # A skipped test must not contribute rules that may reference
+        # modules disabled in this build (for example encoders when
+        # configured --without-zlib) or otherwise break the shared server.
+        continue
+    mod_conf += obj.conf+"\n"
 
 # Write down the configuration file
 cfg = CONF_BASE + mod_conf
 cfg_file = tempfile.mktemp("cherokee_tmp_cfg")
-cfg_fd = open (cfg_file, 'w')
-cfg_fd.write (cfg)
-cfg_fd.close()
+with open (cfg_file, 'wb') as cfg_fd:
+    cfg_fd.write (cfg.encode('utf-8', 'surrogateescape'))
+
+# Tests that declare private_server run their own worker and do not use
+# the shared server, so it can be skipped entirely when none of them need it.
+needs_shared_server = any (obj.NeedsSharedServer () for obj in objs)
 
 # Launch Cherokee
 pid = -1
-if port is None:
+shared_wrapped = None
+if port is None and not needs_shared_server:
+    print("Skipping the shared server: every selected test runs its own worker")
+    if strace or memproc:
+        print("Note: the strace/memproc options apply to the "
+              "shared server only and are ignored here")
+elif port is None:
+    shared_cmd = None
+    if active_wrapper is not None:
+        shared_wrapped = active_wrapper.wrap (
+            [server, "-C", cfg_file], log_dir=tmp, tag="shared")
+        shared_cmd = shared_wrapped.argv
     pid = os.fork()
     if pid == 0:
-        if valgrind != None:
-            valgrind_path = look_for_exec_in_path ("valgrind")
+        name = server[server.rfind('/') + 1:]
 
-            params = [valgrind_path, "valgrind"]
-            if sys.platform == 'darwin':
-                params += ['--dsymutil=yes']
+        env = dict (os.environ)
+        if 'CHEROKEE_PANIC_OUTPUT' not in env:
+            env['CHEROKEE_PANIC_OUTPUT'] = 'stdout'
 
-            if valgrind[:3] == 'hel':
-                params += ["--tool=helgrind"]
-            elif valgrind[:3] == 'cac':
-                params += ["--tool=cachegrind"]
-            elif valgrind[:3] == 'cal':
-                params += ["--tool=callgrind", "--dump-instr=yes", "--trace-jump=yes", "-v"]
-            else:
-                params += ["--leak-check=full", "--num-callers=40", "-v", "--leak-resolution=high"]
-
-            params += [server, "-C", cfg_file]
-            os.execl (*params)
+        if shared_cmd is not None:
+            env = shared_wrapped.environment (env)
+            os.execve (shared_cmd[0], shared_cmd, env)
         elif strace:
             if sys.platform.startswith('darwin') or \
                sys.platform.startswith('sunos'):
@@ -349,15 +401,9 @@ if port is None:
                 strace_path = look_for_exec_in_path ("strace")
                 os.execl (strace_path, "strace", server, "-C", cfg_file)
         else:
-            name = server[server.rfind('/') + 1:]
-
-            env = os.environ
-            if not env.has_key('CHEROKEE_PANIC_OUTPUT'):
-                env['CHEROKEE_PANIC_OUTPUT'] = 'stdout'
-
             os.execle (server, name, "-C", cfg_file, env)
     else:
-        print "Server"
+        print("Server")
         print_key ('PID', str(pid));
         print_key ('Path',   CHEROKEE_PATH)
         print_key ('Mods',   CHEROKEE_MODS)
@@ -366,7 +412,9 @@ if port is None:
         print_key ('Themes', CHEROKEE_THEMES)
         if proxy_cfg_file:
             print_key ('Proxy conf', proxy_cfg_file)
-        print
+        if active_wrapper is not None:
+            print_key ('Wrapper', active_wrapper.name)
+        print()
 
         if memproc:
             cmd = 'xterm -e "             \
@@ -379,47 +427,89 @@ if port is None:
             done; ) | less -b1024 -O/tmp/cherokee_mem.txt" &' % (pid, pid)
             os.system(cmd)
 
-        # Count down
+        # Count down, then make sure the worker is actually listening.
+        # Cold-start hosts can need longer than the fixed delay.
         count_down ("Tests will start in %d secs", delay)
+        probe_host = listen if listen else "127.0.0.1"
+        wait_until  = time.time () + 30.0
+        while time.time () < wait_until:
+            try:
+                probe = socket.create_connection ((probe_host, PORT), 0.3)
+                probe.close ()
+                break
+            except OSError:
+                time.sleep (0.1)
 
 its_clean = False
 def clean_up():
     global clean
     global its_clean
 
-    if its_clean: return
+    if its_clean:
+        return []
     its_clean = True
 
-    print
+    print()
+
+    # Stop the shared server first so wrapper summaries are complete
+    # before their log files are read or removed.
+    if kill and pid > 0:
+        print("Sending SIGTERM..")
+        try:
+            os.kill (pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        linger = wrappers.scale_timeout (4, active_wrapper)
+        stopped = False
+        deadline = time.time() + linger
+        while time.time() < deadline:
+            try:
+                waited, _status = os.waitpid (pid, os.WNOHANG)
+            except ChildProcessError:
+                stopped = True
+                break
+            if waited == pid:
+                stopped = True
+                break
+            time.sleep (0.05)
+        if not stopped:
+            print("Sending SIGKILL..")
+            try:
+                os.kill (pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                os.waitpid (pid, 0)
+            except ChildProcessError:
+                pass
+
+    errors = []
+    if shared_wrapped is not None and kill:
+        errors = shared_wrapped.errors ()
+        if errors:
+            print("Wrapper reported errors:")
+            for entry in errors:
+                print("  %s" % entry)
 
     # Clean up
-    if clean:
-        os.unlink (cfg_file)
+    if clean and not errors:
+        if os.path.exists (cfg_file):
+            os.unlink (cfg_file)
         shutil.rmtree (www, True)
     else:
         print_key ("Testdir", www)
         print_key ("Config",  cfg_file)
-        print
+        print()
 
     # Skipped tests
     if not quiet:
-        print "Skipped tests: %d" % (len(skipped))
+        print("Skipped tests: %d" % (len(skipped)))
 
-    # Kill the server
-    if kill and pid > 0:
-        print "Sending SIGTERM.."
-        os.kill (pid, signal.SIGTERM)
-        if valgrind != None:
-            linger = 8
-        else:
-            linger = 4
-        count_down ("Will kill the server in %d secs", linger)
-        print "Sending SIGKILL.."
-        os.kill (pid, signal.SIGKILL)
+    return errors
 
 def do_pause():
     global pause
-    print "Press <Enter> to continue.."
+    print("Press <Enter> to continue..")
     sys.stdin.readline()
     pause = pause - 1
 
@@ -437,6 +527,7 @@ def mainloop_iterator (objs, main_thread=True):
 
         # Iterate
         for obj in objs:
+            wrapper_skipped = False
             if obj.disabled:
                 go_ahead = False
             else:
@@ -445,6 +536,11 @@ def mainloop_iterator (objs, main_thread=True):
             if proxy and not obj.proxy_suitable:
                 go_ahead = False
 
+            if (active_wrapper is not None) and go_ahead and \
+               (not obj.SupportsWrapper ()):
+                go_ahead = False
+                wrapper_skipped = True
+
             if go_ahead and main_thread:
                 if pause > 0:
                     do_pause()
@@ -452,16 +548,19 @@ def mainloop_iterator (objs, main_thread=True):
                     do_pause()
 
             if not quiet:
-                if ssl: print "SSL:",
-                print "%s: " % (obj.name) + " "*(40 - len(obj.name)),
+                if ssl:
+                    print("SSL:", end=' ')
+                print("%s: " % (obj.name) + " "*(40 - len(obj.name)), end=' ')
                 sys.stdout.flush()
 
             if not go_ahead:
                 if not quiet:
                     if obj.disabled:
-                        print MESSAGE_DISABLED
+                        print(MESSAGE_DISABLED)
+                    elif wrapper_skipped:
+                        print(MESSAGE_WRAPPER_SKIPPED)
                     else:
-                        print MESSAGE_SKIPPED
+                        print(MESSAGE_SKIPPED)
                     if not obj in skipped:
                         skipped.append(obj)
                 continue
@@ -470,26 +569,30 @@ def mainloop_iterator (objs, main_thread=True):
                 obj.JustBefore(www)
                 ret = obj.Run (client_host, client_port)
                 obj.JustAfter(www)
-            except Exception, e:
+            except Exception as e:
                 if not its_clean:
-                    print e
-                    print_sec(obj)
-                    clean_up()
+                    print(e)
+                    try:
+                        print_sec(obj)
+                    finally:
+                        clean_up()
                 sys.exit(1)
 
-            if ret is not 0:
+            if ret != 0:
                 if not its_clean:
-                    print MESSAGE_FAILED
-                    print_sec (obj)
-                    clean_up()
+                    print(MESSAGE_FAILED)
+                    try:
+                        print_sec (obj)
+                    finally:
+                        clean_up()
                 sys.exit(1)
             elif not quiet:
-                print MESSAGE_SUCCESS
+                print(MESSAGE_SUCCESS)
                 obj.Clean()
 
             if main_thread and tpause > 0.0:
                 if not quiet:
-                    print "Sleeping %2.2f seconds..\r" % (tpause),
+                    print("Sleeping %2.2f seconds..\r" % (tpause), end=' ')
                     sys.stdout.flush()
                 time.sleep (tpause)
 
@@ -506,10 +609,12 @@ for n in range(thds-1):
 
     # Launch the thread
     objs_copy = copy.deepcopy(objs)
-    thread.start_new_thread (mainloop_iterator, (objs_copy, False))
+    _thread.start_new_thread (mainloop_iterator, (objs_copy, False))
 
 # Execute the tests
 mainloop_iterator(objs)
 
 # We're done. Kill the server.
-clean_up()
+errors = clean_up()
+if errors:
+    sys.exit(1)

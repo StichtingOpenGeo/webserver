@@ -1,0 +1,250 @@
+Cherokee 1.4.0
+==============
+
+Not yet released.
+This file summarises the user-visible changes since 1.3.0.
+
+Compression
+-----------
+
+- The bundled 1998 zlib 1.1.3 copy was removed. The `gzip` and `deflate`
+  encoders now link the system zlib 1.2.12 or newer, detected by
+  `--with-zlib[=auto|yes|no|DIR]` (default `auto`, which requires zlib).
+  `--without-zlib` builds without those encoders; the sample
+  configuration omits its gzip rule and static gzip/deflate modules are
+  rejected.
+- Encoder `compression_level` values are validated at configuration
+  load: integers 0 to 9 and an empty/absent value (default) are
+  accepted, and invalid values fail startup instead of every request.
+- The shared library version-info was bumped for encoder ABI changes;
+  external encoder plugins built against 1.3.0 must be rebuilt.
+- Streaming response compression no longer flushes a deflate block on
+  every handler read: encoders process input with `Z_NO_FLUSH`, a
+  pending-input state triggers `Z_SYNC_FLUSH` only when a handler would
+  block, and `Z_FINISH` closes the stream at EOF.  Zero-output encode
+  steps never emit an empty chunk or spin, and gzip now uses zlib's
+  gzip wrapper (header, CRC32 and trailer) instead of the manual
+  header/footer loop.  Raw DEFLATE is unchanged for wire compatibility.
+- Range/206 responses and handlers that always produce identity output
+  (media streaming) bypass response encoding.
+- Accept-Encoding negotiation now honours q-values, wildcards, aliases
+  (`x-gzip` only), duplicate tokens (last explicit entry wins), multiple
+  Accept-Encoding header lines, case and whitespace, and continues past
+  forbidden encoders.  Equal q-values use the server preference
+  `br > zstd > gzip > deflate`.  When no allowed encoder is acceptable
+  the server serves identity (even if `identity;q=0` or `*;q=0`); it
+  does not return 406 for Accept-Encoding.  Multiple Accept-Encoding
+  field lines are combined for negotiation, CGI and header rules.
+- Front-line cache lookups now enumerate the exact (request,
+  query_string) variant group and select among cached encodings with the
+  shared Accept-Encoding negotiator (q-values, wildcards, x-gzip only,
+  no prefix matches), keeping an identity fallback; the cache remains
+  volatile and is removed at worker shutdown.
+- Added the optional Brotli encoder module (`Content-Encoding: br`)
+  using libbrotlienc 1.0.9+, with quality (default 5) and lgwin
+  (default 22) settings validated at configuration load.  Configure via
+  `--with-brotli[=auto|yes|no|DIR]` and requires pkg-config metadata to
+  verify the 1.0.9 version floor; it is disabled with a warning when
+  auto-detected and missing, and participates in negotiation at priority
+  above gzip.
+- Added the optional Zstandard encoder module (`Content-Encoding: zstd`)
+  using libzstd 1.4.0+, with `encoder!zstd!level` (default 3) validated
+  against ZSTD_minCLevel()/ZSTD_maxCLevel() at configuration load and
+  streaming loops draining all input/output for continue, flush and end.
+  Configure via `--with-zstd[=auto|yes|no|DIR]`; equal-q negotiation
+  prefers Brotli, then Zstandard, then gzip, then deflate.
+- Compression benchmarks and the tuning decision are recorded in
+  doc/dev_compression.txt: the flush-policy change improves ratio and
+  CPU time, system zlib remains the default, and zlib-ng compatibility
+  builds are evaluated through --with-zlib=DIR without adding a second
+  default dependency.
+- `Vary: Accept-Encoding` is emitted centrally for eligible 2xx/304
+  responses (including identity and HEAD), merged with existing Vary
+  values, left untouched for `Vary: *` and upstream Content-Encoding, and
+  omitted for error, 204/205, no-encoder, no-encoding-handler and
+  Range/206 responses.  HEAD responses carry the same negotiated
+  `Content-Encoding` as GET (with no body); 304 responses carry `Vary`
+  without `Content-Encoding`, and 205 Reset Content is never encoded or
+  chunked.
+
+TLS
+---
+
+- Added `server!tls!groups` and `server!tls!security_level` to configure
+  the key-exchange group preference list and the OpenSSL/LibreSSL
+  security level server-wide for both vserver and upstream TLS contexts.
+  Both default to the TLS library defaults, and invalid values or values
+  unsupported by the TLS library stop server startup.
+- OpenSSL 3/4 builds configure explicit Diffie-Hellman parameters through
+  EVP_PKEY (`PEM_read_bio_Parameters()`, `SSL_CTX_set0_tmp_dh_pkey()`),
+  using the RFC 7919 ffdhe2048/ffdhe4096 groups when no PEM file is set,
+  and no longer compile the deprecated low-level DH API or embedded
+  parameter sets. Builds against a TLS library compiled without DH
+  (`OPENSSL_NO_DH`) compile out all DH code and reject configured
+  `server!tls!dh_param*` PEM files and explicit `ssl_dh_length` values
+  2048/4096 at startup; 512/1024 still warn and fall back to automatic
+  selection.
+- LibreSSL compatibility: TLS 1.3 cipher-suite configuration is enabled
+  when `LIBRESSL_HAS_TLS1_3` is defined; the manual upstream client
+  session cache is used on LibreSSL 4.3 and newer (older builds keep the
+  library's internal cache); `ssl_verify_depth` is mapped consistently;
+  and controlled handshake shutdowns are logged as EOF handshake
+  failures. The QA suite handles OpenSSL 4's OCSP wording and config
+  loading as well.
+- The installed `cherokee/cryptor.h` layout is unchanged: the new
+  server-wide TLS policy state is private to the libssl plugin.
+
+Streaming handler
+-----------------
+
+- Rewrote the streaming handler around HTTP byte ranges, time seek and
+  media-aware pacing. It serves the MOV/MP4 family (including
+  fragmented MP4), Matroska/WebM, Ogg, MP3, FLAC, WAV and AAC ADTS with
+  correct 206/416 `Content-Range` responses, `If-Range` and conditional
+  handling, and always emits identity encoding. Invalid, unsupported or
+  multi-range `Range` headers are ignored (200 full response); empty
+  list elements are ignored, zero-length suffixes answer 416, and a
+  suffix longer than the file answers 206 for the whole representation.
+- Added the `?t=seconds` time seek extension, mapped to a keyframe-aligned
+  byte offset. The legacy FLV `?start=` parameter and FLV support were
+  removed.
+- Added `rate_cap` (per-connection ceiling in bits/s), changed
+  `rate_boost` to an initial burst in seconds of media (0 for none),
+  set the `rate_factor` default to 1.1 and validated `rate_factor`
+  1.0-10.0, `rate_boost` 0-600 and `rate_cap` 0-2147483647. Invalid
+  values abort configuration. Pacing uses the connection limiter and
+  does not sleep worker threads.
+- The streaming handler now requires FFmpeg 5.1 or newer
+  (libavformat >= 59.27, libavcodec >= 59.37, libavutil >= 57.28), and
+  probes through a private pread AVIO with a bounded, thread-safe
+  positive/negative cache and strict demuxer/protocol restrictions.
+- Updated the admin streaming plugin and wizard for the new options,
+  defaults and supported extensions.
+
+Cherokee 1.3.0
+==============
+
+2026-12-28
+The manual has a companion page: doc/basics_upgrade_1_3.txt.
+
+Security and request handling
+-----------------------------
+
+- The request body decoder is stricter: chunk-size validation is
+  hardened, truncated chunked bodies are handled cleanly, and the
+  configured upload limit (vserver!N!post_max_len) is now enforced on
+  chunked payloads too, with a 413 response when exceeded.
+- Chunked request framing is validated strictly: chunk data must end
+  with CRLF and a zero-size final chunk must be followed by its own
+  CRLF terminator before the body is accepted.
+- Buffer size arithmetic is hardened against integer overflow.
+- Malformed Digest Authorization headers are rejected instead of
+  looping the parser indefinitely.
+- LDAP authentication releases its connection handles and distinguished
+  names exactly once.
+- Directory listings HTML-escape the public directory path shown in
+  themes, and headers larger than the read size complete instead of
+  repeating.
+- Redirect responses percent-encode control characters in the Location
+  header.
+- EVHost requests without a usable Host header fall back to the virtual
+  server's default document root, and the domain_md5 template value no
+  longer leaks memory on each request.
+- Invalid headers that enabled the HTTPoxy attack are ignored.
+- Fixes for crashes in the "Closest match" error handler, a heap
+  overflow in the CGI handler, a remote null pointer dereference in
+  cherokee-admin, and an XSS issue in error responses.
+- Undefined shifts, alignment-sensitive hashing code and similar
+  portability hazards were fixed.
+
+HTTP handling
+-------------
+
+- The HTTP reverse proxy forwards chunked request bodies with
+  Transfer-Encoding: chunked instead of de-chunking them behind a
+  Content-Length header.
+- HTTP/1.1 Range requests are handled correctly.
+- Replies without a body keep the connection alive as required by
+  HTTP/1.1.
+- The front-line cache drops entries when the client closes the
+  connection early and prefers a matching encoded variant in one pass.
+
+TLS
+---
+
+- Builds against OpenSSL 1.0.1 or newer, including OpenSSL 1.1, 3.x
+  and LibreSSL.
+- TLS 1.2 and 1.3 are enabled by default. SSLv2, SSLv3, TLS 1.0 and
+  TLS 1.1 are disabled; the cipher list defaults to ECDHE/AEAD suites
+  with configurable TLS 1.3 cipher suites, and the legacy 512/1024-bit
+  DH parameters were removed.
+- HTTP/1.1 is negotiated through ALPN on every server context.
+- Session ticket keys can be shared across workers and restarts through
+  a configured key file.
+- Encrypted certificate keys can be unlocked with a password file, and
+  startup logs certificate expiry, validity and chain warnings.
+- OCSP stapling is supported (ssl_ocsp_stapling, ssl_ocsp_responder,
+  ssl_ocsp_stapling_timeout).
+- HSTS and only-HTTPS rules answer plain HTTP with a 308 redirect to the
+  TLS port.
+- Upstream sources (proxy, SCGI, FastCGI and uWSGI) support verified
+  client TLS with ALPN and session reuse.
+- Connection info and logs record TLS session details and classify
+  handshake failures.
+
+Polling and threading
+---------------------
+
+- The kqueue poller clears readiness bits when a watch times out, so
+  idle connections are no longer reactivated by stale events.
+- A mutex is created before the threads that use it are started.
+- SIGTERM and SIGINT handling no longer kill the parent process when
+  the server runs attached.
+- Shutdown stops worker threads before their sources are freed, and
+  worker threads are always joined.
+
+cherokee-admin
+--------------
+
+- Fixes a null pointer dereference reachable remotely.
+- The interface still requires Python 2. It is now optional at build
+  time: configure skips it with a warning when no Python 2 is found.
+  Use --with-admin-python, --enable-admin or --disable-admin to control
+  it.
+- The TLS panels expose the current OCSP and upstream TLS settings.
+
+Build and packaging
+-------------------
+
+- ISO C11 is required; configure selects and verifies a suitable
+  compiler mode.
+- The build tooling, documentation generator and QA suite run on
+  Python 3.8 or newer.
+- configure works with autoconf 2.71 and automake 1.16; autogen.sh runs
+  libtoolize, and the bundled m4 macros were modernised.
+- Out-of-tree and VPATH builds and make dist work without writing to the
+  source tree. make check runs the build, documentation, translation and
+  tool checks; make test runs the QA suite.
+- Installed SDK headers include the public server header closure and a
+  minimal cherokee/cherokee-config.h without host paths;
+  cherokee-config accepts options in any order.
+- Static module selection is validated per module.
+- The default web and CGI roots are derived from the install prefix and
+  localstatedir instead of probing system directories.
+- make uninstall preserves the installed cherokee.conf.
+- The distribution tarball carries every source, test helper and manual
+  page.
+- Windows support code has been removed from the source tree.
+
+Documentation
+-------------
+
+- The manual is brought up to date with the code: dead links and
+  obsolete feature pages are gone, the command-line reference matches
+  the binaries, and the build, configuration, TLS and contribution
+  guides describe the current tree.
+- The man pages match the current binaries.
+- The QA bench and the fixture servers were ported to Python 3, gained
+  TLS, HSTS, chunked and upload-limit suites, private-worker and
+  supervisor helpers, Valgrind wrapper support, and an optional
+  stability tool (make stress).
